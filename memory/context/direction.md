@@ -55,6 +55,34 @@ not commitments, and most are not started.
   Step 1 (SLO objects and their per-minute counts) is built; the spec is
   [slo.md](slo.md).
 
+## Incidents: heartbeats to postmortems (agreed 2026-11-29)
+
+Items 1-7 of the 2026-11-29 comparison in gaps.md, one PR each, in this
+order; each one built, deployed to the trial, tested by the owner, then
+committed and opened as a PR on their word.
+
+1. **Heartbeat checks.** A check has a name, an expected interval and a
+   grace period; the job calls `POST /api/v1/heartbeats/<name>` (also GET,
+   for `curl` in cron) with its own token, optionally `/fail` or an exit
+   code. A missed or failed beat is a built-in alert per check
+   (`HeartbeatMissed`, `HeartbeatFailed`); last beat, duration and history
+   on a page. Defined in the server's config or the interface.
+2. **Maintenance windows.** Start, end (or recurring), what they cover
+   (agents, services, checks by label); alerts matching them are held back
+   in the way silences are, incidents are not opened, the time is left out
+   of SLO error budgets and recovery numbers, and the status page shows it.
+3. **Status page.** Components mapped to checks, SLOs or services; state
+   from them, notices written by hand, history of 90 days; served by the
+   server without sign-in at a path the owner picks; email subscriptions
+   with double opt-in.
+4. **People on incidents.** Manual declare, severity, owner, status,
+   updates; a timeline merging the incident's signals, changes, notes and
+   the AI explanation; acknowledge/escalate links (HMAC-signed, expiring)
+   in notifications.
+5. **Postmortem draft** from the timeline with a template; Markdown export.
+6. **Service owner fields** on services, in alert labels/annotations.
+7. **Response numbers** on the incidents page and as metrics.
+
 ## Runtime security: container setup, a rule pack, escapes (agreed 2026-11-21)
 
 What vigil watches for on servers, containers and pods beyond the runtime

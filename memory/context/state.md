@@ -1783,6 +1783,8 @@ Step 1 of "Runtime security" in direction.md.
 
 ## Next
 
+- Incidents, items 1-7 of direction.md "Incidents: heartbeats to
+  postmortems" (agreed 2026-11-29): heartbeats first.
 - Foundations, build order in `direction.md`: step 1 on paper (data
   classes, tenant model, envelope, retention, integrity claims), reviewed
   by a second model; step 3 (CI budgets) can run beside it; step 4 (mTLS,

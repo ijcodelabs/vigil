@@ -142,6 +142,50 @@ explanations citing evidence, delivery checks and likely causes, and a
 footprint of a few binaries against a queue, a columnar cluster, a SQL
 database and a cache.
 
+## Comparison of 2026-11-29: incident response tools (agreed: items 1-7)
+
+Against three incident-response products: two run incidents in a team chat
+(roles, workflows, retrospectives, on-call, status pages, AI summaries),
+one is an older enterprise alerting and on-call product whose strength is
+reaching a person and knowing they got it. Most of what they sell is the
+response process itself (war rooms in chat, roles, workflow builders,
+tickets): by the split rule that is Portun's. vigil's side is around it:
+knowing, telling, recording, showing. Agreed by the owner, to build in this
+order (plan in direction.md, "Incidents: heartbeats to postmortems"):
+
+1. **Heartbeat checks**: a job calls a URL when it finishes; vigil alerts
+   when a call is late. Today a backup is watched through a log line.
+2. **Maintenance windows**: planned downtime that holds back alerts and
+   incidents for chosen hosts or services, shown on the status page, left
+   out of SLOs and recovery time.
+3. **Status page**, public or internal: components from checks, SLOs and
+   services, notices written by hand, email subscriptions for people who
+   are not on call (support, management).
+4. **People on incidents**: declared by hand as well as from alerts;
+   severity, owner, status, short updates; one timeline of alerts, changes,
+   notes and the AI explanation. Signed short-lived links in each alert
+   message ("I'm on it", "escalate") record who acknowledged and when, with
+   no login; acknowledging inside a chat stays Portun's.
+5. **Postmortem draft** from that timeline, written by the AI from the
+   evidence it already gathers, following a short template the owner
+   chooses (impact, timeline, cause, what went well, actions); edited and
+   exported as Markdown. Syncing actions to a ticket tracker is Portun's.
+6. **Service owner fields**: owner, runbook link and chat channel on the
+   Services page, carried in every alert about the service.
+7. **Response numbers**: time to acknowledge and to resolve, incidents by
+   service and severity (noisy alerts on Home and recovery time in the
+   DORA plan are parts of it already).
+
+Later: **on-call** (schedules with layers, overrides, time zones,
+escalation with repeats) once more than one person is on call. Voice calls
+for paging then, idea only: through LiveKit (Portun already runs one) or an
+Asterisk/FreePBX box with a SIP trunk, which also reaches mobile phones
+without a paid paging provider.
+
+Not taken: war rooms, roles and workflow builders in chat, ticket sync
+(Portun's), an AI agent that runs its own queries (the parked AI
+interface), meeting notes from incident calls, mass notification.
+
 ## Parked (owner, 2026-11-01)
 
 - **Read-only MCP server.** Not now: it is not clear yet whether AI tools
