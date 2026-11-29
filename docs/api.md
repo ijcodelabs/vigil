@@ -152,6 +152,14 @@ Every issue, read and revocation is in the server's log. The token goes
 in the `Authorization: Bearer` header and is accepted on
 `/api/v1/evidence` only.
 
+## Maintenance windows
+
+| | |
+|---|---|
+| `GET /api/v1/maintenance` | every window (one-off windows that ended over a week ago left out): `name`, `title`, `matchers`, `start` and `end` or `weekly` (`days`, `at`, `duration`, `tz`), `active`, `active_until`, `next`, `next_end` |
+| `PUT /api/v1/maintenance/{name}` | create or replace one; admin only. JSON as above; applied at once (a window covering now silences now). 400 with the reason if it does not check out |
+| `DELETE /api/v1/maintenance/{name}` | remove one and end its silence; admin only |
+
 ## Check-ins
 
 | | |

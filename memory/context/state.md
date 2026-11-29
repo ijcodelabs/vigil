@@ -1805,10 +1805,28 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Not built: check-ins from the server config or `vigil apply` (API and
   interface only); maintenance windows (step 2) will hold their alerts.
 
+## Incidents, step 2: maintenance windows (built 2026-11-29)
+
+- `internal/server/maintenance.go`: table `maintenance` (doc JSON,
+  silence_id, occurrence start). One-off (start/end, up to 31 days) or
+  weekly (days, `at`, duration up to 168h, tz; runs across midnight).
+  `maintenanceLoop` (30 s, and at once after a save) keeps one
+  Alertmanager silence per running occurrence through the new
+  `alerting.SetSilence` / `ExpireSilence` / `SilenceActive` (silences made
+  by the server, created by `maintenance:<name>`, comment "Maintenance:
+  <title>"); a new occurrence's silence triggers `NotifySilence`. Edits
+  update the silence; moving or deleting a window expires it.
+- UI: Alerts → Maintenance. Form fields use `defaultValue`, since `value=`
+  reset typed text on every re-render (the radio switch, an error); the
+  check-in form had the same weakness and is fixed too.
+- Incidents during a window are opened and marked silenced (existing
+  behaviour), not kept from opening; the plan said "not opened".
+- Not built: leaving the time out of SLO budgets and recovery numbers.
+
 ## Next
 
 - Incidents, items 2-7 of direction.md "Incidents: heartbeats to
-  postmortems" (agreed 2026-11-29): maintenance windows next.
+  postmortems" (agreed 2026-11-29): the status page next.
 - Foundations, build order in `direction.md`: step 1 on paper (data
   classes, tenant model, envelope, retention, integrity claims), reviewed
   by a second model; step 3 (CI budgets) can run beside it; step 4 (mTLS,

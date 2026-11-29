@@ -510,6 +510,34 @@ After a restart of the server, alerts that end while silenced do so
 quietly. `notify_silences: false` in the server config switches both
 messages off.
 
+## Maintenance windows
+
+Planned work (an upgrade, a weekly backup that loads the disks) makes
+alerts that nobody needs to hear about. A **maintenance window** silences
+the alerts it covers while it runs, and tells their contacts once when it
+starts.
+
+**Alerts → Maintenance → New window** (admins):
+
+- **What the work is**: shown in the notification and on the status page.
+- **Which alerts**: matchers as for a silence, one per line, all of which
+  must match: `agent=db-1`, `alertname=~Host.*`, `service=shop-api`.
+- **When**: once (from, until; at most 31 days), or every week on chosen
+  days at a time of day, for a length (at most a week), in a time zone
+  (yours by default, so summer time is followed).
+
+While a window runs, vigil keeps a silence for it (Silences shows it,
+made by `maintenance:<name>`, with the title as its comment), so it works
+exactly like one made by hand: no notifications, incidents marked
+silenced, and the message about the silence to the alerts' contacts
+([Who hears about a silence](#who-hears-about-a-silence)). Each weekly run
+gets its own silence. Changing a running window changes its silence at
+once; moving it away or deleting it ends the silence at once, and alerts
+that still fire notify again.
+
+Not yet: a window does not take its time out of SLO budgets or out of
+recovery numbers.
+
 ## Check-ins: jobs that report when they finish
 
 A backup, a cron task or a nightly export runs on a schedule, and nothing

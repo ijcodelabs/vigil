@@ -16,6 +16,10 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Maintenance windows.** Alerts → Maintenance: planned work, once or
+  weekly (days, time of day, length, time zone), with matchers like a
+  silence. While a window runs vigil keeps a silence for it: notifications
+  held back, incidents marked silenced, contacts told once when it starts.
 - **Check-ins: jobs that report when they finish.** Alerts → Check-ins: a
   backup or cron job calls `/api/v1/checkins/<name>/ping` with its own
   token when it finishes (optionally also when it starts). Built-in alerts

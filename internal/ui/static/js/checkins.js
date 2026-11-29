@@ -90,12 +90,12 @@ function CheckinForm({ checkin, onClose }) {
   return html`<${Dialog} title=${isNew ? 'New check-in' : `Change ${checkin.name}`} onClose=${() => onClose(null)}><form onSubmit=${submit}>
     ${isNew && html`<div class="field"><label>Name (lowercase letters, digits, . _ -)</label>
       <input name="name" required pattern="[a-z0-9][a-z0-9_.\\-]{0,62}" placeholder="nightly-backup" /></div>`}
-    <div class="field"><label>What it is</label><input name="description" value=${checkin.description || ''} placeholder="Database backup to the NAS" /></div>
+    <div class="field"><label>What it is</label><input name="description" defaultValue=${checkin.description || ''} placeholder="Database backup to the NAS" /></div>
     <div class="row">
       <div class="field" style="flex: 1"><label>Runs every</label>
-        <input name="interval" required value=${checkin.interval_seconds ? secs(checkin.interval_seconds) : '24h'} placeholder="24h" /></div>
+        <input name="interval" required defaultValue=${checkin.interval_seconds ? secs(checkin.interval_seconds) : '24h'} placeholder="24h" /></div>
       <div class="field" style="flex: 1"><label>May be late by</label>
-        <input name="grace" value=${checkin.grace_seconds != null ? secs(checkin.grace_seconds) : '30m'} placeholder="30m" /></div>
+        <input name="grace" defaultValue=${checkin.grace_seconds != null ? secs(checkin.grace_seconds) : '30m'} placeholder="30m" /></div>
       <div class="field" style="flex: 1"><label>Alert severity</label>
         <select name="severity" value=${checkin.severity || 'warning'}>${['info', 'warning', 'critical'].map(s => html`<option value=${s}>${s}</option>`)}</select></div>
     </div>
