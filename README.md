@@ -92,6 +92,8 @@ large fleets. Expect rough edges, and please say what you find.
   timeline (or written by AI from it) to edit and download as Markdown.
 - **Service owners**: owner, runbook and chat channel per service, carried in
   every alert about it.
+- **Response numbers** on Home: incidents by severity and service, time to
+  take one on and to end it (median and 90%), over 30 days.
 - **Status page** at `/status`, internal or public: components whose state
   comes from your alerts, notices you write, maintenance, 90 days of
   history.

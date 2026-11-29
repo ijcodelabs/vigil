@@ -1885,11 +1885,23 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
   Runbook must be an http(s) link (no `javascript:`). All empty deletes.
 - UI: owner line under the service's name on its page, edit for admins.
 
+## Incidents, step 7: response numbers (built 2026-11-29)
+
+- `incidents.Tracker.StatsSince`: counts by severity and by service label
+  (else resource; declared ones grouped), acknowledge and resolve times
+  (nearest-rank median and p90), open, silenced, declared, came back.
+  `GET /api/v1/incidents/stats?days=1..30` (incidents are kept 30 days).
+- UI: "Response, last 30 days" on Home, shown once there are incidents.
+- Not built: as metrics in the store (the plan said "and as metrics"); the
+  API is enough for now.
+- With this, items 1-7 of the incident plan are built, on branch
+  `incidents/heartbeats` (7 commits after the notes), none on the trial yet.
+
 ## Next
 
-- Incidents, items 2-7 of direction.md "Incidents: heartbeats to
-  postmortems" (agreed 2026-11-29): response numbers next; status page
-  email subscriptions wait for an SMTP account.
+- Incidents: items 1-7 built (2026-11-29); trial, the owner's test and PRs
+  next. Status page email subscriptions wait for an SMTP account; on-call
+  (and "escalate" in the acknowledge link) later.
 - Foundations, build order in `direction.md`: step 1 on paper (data
   classes, tenant model, envelope, retention, integrity claims), reviewed
   by a second model; step 3 (CI budgets) can run beside it; step 4 (mTLS,

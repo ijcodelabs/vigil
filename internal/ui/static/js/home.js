@@ -173,6 +173,25 @@ function PostmortemDraft({ id, admin, ai }) {
       : html`<p class="muted" style="margin: 0">No postmortem yet.${admin ? ' A draft uses the facts and the timeline above; edit it before you share it.' : ''}</p>`}`;
 }
 
+// Response: how quickly incidents were taken on and ended, last 30 days.
+const dur = secs => secs == null ? '–' : secs < 90 ? `${Math.round(secs)} s` : secs < 5400 ? `${Math.round(secs / 60)} min` : `${(secs / 3600).toFixed(1)} h`;
+function Response() {
+  const { data } = useLoad(() => api('/api/v1/incidents/stats?days=30'), [], 300000);
+  if (!data || data.total === 0) return null;
+  const top = Object.entries(data.by_service).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const stat = (label, v, sub) => html`<div style="min-width: 120px"><div class="muted" style="font-size: 12.5px">${label}</div>
+    <div style="font-size: 20px; font-weight: 600">${v}</div>${sub && html`<div class="muted" style="font-size: 12px">${sub}</div>`}</div>`;
+  return html`<${Section} title="Response, last 30 days">
+    <div class="row" style="gap: 22px; align-items: flex-start">
+      ${stat('Incidents', data.total, ['critical', 'warning', 'info'].filter(s => data.by_severity[s]).map(s => `${data.by_severity[s]} ${s}`).join(', '))}
+      ${stat('Taken on (median)', data.acked ? dur(data.ack_median_seconds) : '–', data.acked ? `90% within ${dur(data.ack_p90_seconds)} · ${data.acked} of ${data.total}` : 'none acknowledged')}
+      ${stat('Ended (median)', data.resolved ? dur(data.resolve_median_seconds) : '–', data.resolved ? `90% within ${dur(data.resolve_p90_seconds)}` : 'none ended yet')}
+      ${data.came_back > 0 && stat('Came back', data.came_back, 'reopened at least once')}
+      <div style="flex: 1; min-width: 180px"><div class="muted" style="font-size: 12.5px">Most incidents</div>
+        ${top.map(([svc, n]) => html`<div style="font-size: 13px">${svc} <span class="muted">${n}</span></div>`)}</div>
+    </div><//>`;
+}
+
 // Declare opens an incident by hand: something people noticed before any
 // alert, or that no alert covers.
 function Declare({ onClose }) {
@@ -385,6 +404,8 @@ export function Home({ me, admin }) {
         <a href="#" onClick=${act(() => setShowSilenced(!showSilenced))}>${showSilenced ? 'Hide' : 'Show'} ${silenced.length} silenced</a></p>
         ${showSilenced && silenced.map(row)}`}
     <//>
+
+    <${Response} />
 
     ${(b.coming.items.length > 0 || b.coming.error) && html`<${Section} title="Coming up">
       ${b.coming.error && html`<p class="muted" style="margin-top: 0" title=${b.coming.error}>Some forecasts could not be made: the metric store did not answer.</p>`}

@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -709,4 +710,86 @@ func Rank(list []Incident) {
 		}
 		return a.FirstSeen.After(b.FirstSeen)
 	})
+}
+
+// Stats are the response numbers of a period.
+type Stats struct {
+	Since      time.Time      `json:"since"`
+	Total      int            `json:"total"`
+	Open       int            `json:"open"`
+	BySeverity map[string]int `json:"by_severity"`
+	ByService  map[string]int `json:"by_service"` // the service label, or the resource for incidents without one
+	// Seconds from first seen to acknowledged / resolved, over the
+	// incidents that got there; 0 when none did.
+	Acked      int     `json:"acked"`
+	AckMedian  float64 `json:"ack_median_seconds"`
+	AckP90     float64 `json:"ack_p90_seconds"`
+	Resolved   int     `json:"resolved"`
+	ResolveMed float64 `json:"resolve_median_seconds"`
+	ResolveP90 float64 `json:"resolve_p90_seconds"`
+	Silenced   int     `json:"silenced"`
+	Declared   int     `json:"declared"`  // by hand
+	CameBack   int     `json:"came_back"` // reopened at least once
+}
+
+// StatsSince counts the incidents first seen since then. Incidents held by
+// a host that was down count, since someone still had to look.
+func (t *Tracker) StatsSince(ctx context.Context, since time.Time) (Stats, error) {
+	st := Stats{Since: since, BySeverity: map[string]int{}, ByService: map[string]int{}}
+	list, err := t.list(ctx, `first_seen >= ? ORDER BY first_seen`, since.Unix())
+	if err != nil {
+		return st, err
+	}
+	var ack, res []float64
+	for _, in := range list {
+		st.Total++
+		sev := in.Severity
+		if sev == "" {
+			sev = "none"
+		}
+		st.BySeverity[sev]++
+		svc := in.Labels["service"]
+		switch {
+		case in.Kind == KindManual:
+			svc = "(declared by hand)"
+		case svc == "":
+			svc = in.Resource
+		}
+		if svc == "" {
+			svc = "(none)"
+		}
+		st.ByService[svc]++
+		if in.State != StateResolved {
+			st.Open++
+		}
+		if !in.AckAt.IsZero() {
+			ack = append(ack, in.AckAt.Sub(in.FirstSeen).Seconds())
+		}
+		if !in.ResolvedAt.IsZero() {
+			res = append(res, in.ResolvedAt.Sub(in.FirstSeen).Seconds())
+		}
+		if in.Silenced {
+			st.Silenced++
+		}
+		if in.Kind == KindManual {
+			st.Declared++
+		}
+		if in.Reopened > 0 {
+			st.CameBack++
+		}
+	}
+	st.Acked, st.AckMedian, st.AckP90 = len(ack), quantile(ack, 0.5), quantile(ack, 0.9)
+	st.Resolved, st.ResolveMed, st.ResolveP90 = len(res), quantile(res, 0.5), quantile(res, 0.9)
+	return st, nil
+}
+
+// quantile is the nearest-rank quantile; 0 for no values.
+func quantile(v []float64, q float64) float64 {
+	if len(v) == 0 {
+		return 0
+	}
+	s := append([]float64(nil), v...)
+	sort.Float64s(s)
+	i := int(math.Ceil(q*float64(len(s)))) - 1
+	return s[max(0, min(i, len(s)-1))]
 }

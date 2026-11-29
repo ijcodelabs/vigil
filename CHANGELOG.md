@@ -22,6 +22,10 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
   an `ack_url` annotation: a signed link (7 days) to an "I'm on it" page
   that needs no sign-in. Add `{{ .Annotations.ack_url }}` to your message
   templates to use it.
+- **Response numbers.** Home shows the last 30 days: incidents by
+  severity and service, time until acknowledged and until ended (median and
+  90th percentile), and how many came back;
+  `GET /api/v1/incidents/stats`.
 - **Service owners.** A service's page holds its owner, runbook link and
   chat channel; every alert with that `service` label carries them as
   `service_owner`, `runbook_url` and `chat_channel`.
