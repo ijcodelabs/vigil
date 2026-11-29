@@ -160,6 +160,17 @@ in the `Authorization: Bearer` header and is accepted on
 | `PUT /api/v1/maintenance/{name}` | create or replace one; admin only. JSON as above; applied at once (a window covering now silences now). 400 with the reason if it does not check out |
 | `DELETE /api/v1/maintenance/{name}` | remove one and end its silence; admin only |
 
+## Status page
+
+| | |
+|---|---|
+| `GET /status` | the page itself (HTML); public when the config says so, otherwise signed-in users |
+| `GET /api/v1/status` | the same as JSON: `title`, `overall`, `components` (`name`, `title`, `description`, `state`, `days`: 90 states oldest first, `""` for no data), `notices`, `maintenance` (`title`, `active`, `start`, `end`), `updated`. Public like the page |
+| `GET`, `PUT /api/v1/status/config` | the YAML settings (`title`, `public`, `components` with `matchers`); admin only. PUT refuses (400) what does not check out |
+| `POST /api/v1/status/notices` | a new notice; admin only. JSON: `title`, `impact` (`none`, `minor` default, `major`), `components`, `state` (default `investigating`), `message` |
+| `POST /api/v1/status/notices/{id}/updates` | the next update: `state` (`investigating`, `identified`, `monitoring`, `resolved`, `scheduled`), `message`; admin only |
+| `DELETE /api/v1/status/notices/{id}` | remove one; admin only |
+
 ## Check-ins
 
 | | |

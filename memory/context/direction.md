@@ -70,10 +70,9 @@ committed and opened as a PR on their word.
    like a silence; the server keeps an Alertmanager silence per running
    occurrence. Incidents open marked silenced; the SLO and recovery
    exclusion is not built yet. The status page shows them (step 3).
-3. **Status page.** Components mapped to checks, SLOs or services; state
-   from them, notices written by hand, history of 90 days; served by the
-   server without sign-in at a path the owner picks; email subscriptions
-   with double opt-in.
+3. **Status page**, built 2026-11-29 at `/status`: components by alert
+   matchers, notices, maintenance, 90 days; internal unless `public: true`.
+   Email subscriptions (double opt-in) wait for an SMTP account.
 4. **People on incidents.** Manual declare, severity, owner, status,
    updates; a timeline merging the incident's signals, changes, notes and
    the AI explanation; acknowledge/escalate links (HMAC-signed, expiring)

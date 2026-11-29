@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="60">
+<title>{{.Title}}</title>
+<style>
+  :root { --bg: #f6f7f9; --panel: #fff; --text: #1b1f24; --muted: #5f6b7a; --border: #dde1e6;
+    --ok: #1f9d55; --maint: #3b82f6; --deg: #d97706; --out: #dc2626; --none: #cfd5dc; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111418; --panel: #1a1e24; --text: #e6e9ed; --muted: #9aa5b1;
+    --border: #2a3038; --none: #2f3640; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 60px; }
+  h1 { font-size: 24px; margin: 0 0 18px; }
+  h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .banner { padding: 14px 16px; border-radius: 8px; color: #fff; font-weight: 600; margin-bottom: 8px; }
+  .operational { background: var(--ok); } .maintenance { background: var(--maint); }
+  .degraded { background: var(--deg); } .outage { background: var(--out); }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+  .comp { padding: 14px 16px; border-top: 1px solid var(--border); }
+  .comp:first-child { border-top: 0; }
+  .row { display: flex; align-items: baseline; gap: 10px; }
+  .row .name { font-weight: 600; flex: 1; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .state { font-size: 13px; font-weight: 600; }
+  .state.operational { background: none; color: var(--ok); } .state.maintenance { background: none; color: var(--maint); }
+  .state.degraded { background: none; color: var(--deg); } .state.outage { background: none; color: var(--out); }
+  .days { display: flex; gap: 2px; margin-top: 10px; }
+  .days span { flex: 1; height: 26px; border-radius: 2px; background: var(--none); min-width: 2px; }
+  .days .operational { background: var(--ok); } .days .maintenance { background: var(--maint); }
+  .days .degraded { background: var(--deg); } .days .outage { background: var(--out); }
+  .notice { padding: 14px 16px; border-top: 1px solid var(--border); }
+  .notice:first-child { border-top: 0; }
+  .update { margin-top: 8px; }
+  .update b { text-transform: capitalize; }
+  footer { margin-top: 30px; color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body><main>
+<h1>{{.Title}}</h1>
+<div class="banner {{.Overall}}">{{if eq .Overall "operational"}}All systems operational{{else if eq .Overall "maintenance"}}Maintenance in progress{{else if eq .Overall "degraded"}}Some systems are degraded{{else}}Some systems are down{{end}}</div>
+
+{{range .Notices}}{{if not .Resolved}}
+<h2>Notice</h2>
+<div class="panel"><div class="notice"><div class="row"><span class="name">{{.Title}}</span></div>
+{{range .Updates}}<div class="update"><b>{{.State}}</b> <span class="muted">{{date .Time}}</span><br>{{.Message}}</div>{{end}}
+</div></div>
+{{end}}{{end}}
+
+{{if .Maintenance}}
+<h2>Maintenance</h2>
+<div class="panel">{{range .Maintenance}}<div class="notice"><div class="row"><span class="name">{{.Title}}</span>
+<span class="state maintenance">{{if .Active}}in progress{{else}}planned{{end}}</span></div>
+<div class="muted">{{date .Start}} – {{date .End}}</div></div>{{end}}</div>
+{{end}}
+
+{{if .Components}}
+<h2>Components</h2>
+<div class="panel">{{range .Components}}<div class="comp">
+<div class="row"><span class="name">{{.Title}}</span><span class="state {{.State}}">{{.State}}</span></div>
+{{if .Description}}<div class="muted">{{.Description}}</div>{{end}}
+<div class="days" aria-label="last 90 days">{{range .Days}}<span class="{{.}}" title="{{if .}}{{.}}{{else}}no data{{end}}"></span>{{end}}</div>
+<div class="row muted"><span style="flex:1">90 days ago</span><span>today</span></div>
+</div>{{end}}</div>
+{{end}}
+
+{{$resolved := false}}{{range .Notices}}{{if .Resolved}}{{$resolved = true}}{{end}}{{end}}
+{{if $resolved}}
+<h2>Past notices (7 days)</h2>
+<div class="panel">{{range .Notices}}{{if .Resolved}}<div class="notice"><div class="row"><span class="name">{{.Title}}</span>
+<span class="muted">resolved {{date .Resolved}}</span></div>
+{{range .Updates}}<div class="update"><b>{{.State}}</b> <span class="muted">{{date .Time}}</span><br>{{.Message}}</div>{{end}}
+</div>{{end}}{{end}}</div>
+{{end}}
+
+<footer>Updated {{date .Updated}}. This page refreshes every minute.</footer>
+</main></body>
+</html>
