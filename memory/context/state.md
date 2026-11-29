@@ -1781,10 +1781,34 @@ Step 1 of "Runtime security" in direction.md.
 - Not done: the page links row does not scroll the current page's link
   into view.
 
+## Incidents, step 1: check-ins (built 2026-11-29)
+
+Item 1 of direction.md "Incidents: heartbeats to postmortems", named
+**check-ins** because "heartbeat" already means an agent's liveness here
+(`heartbeat_timeout`, `heartbeatLoop`).
+
+- `internal/server/checkins.go`: tables `checkins` (settings, token hash,
+  last ping/result/done/done_result/start/duration/exit code) and
+  `checkin_pings` (last 100 per check-in). `POST|GET
+  /api/v1/checkins/{name}/ping` with the check-in's own bearer token only
+  (never in the URL); `exit_code` or `result=ok|fail|start`; duration from
+  a start within 24 h. Admin API: PUT (create returns the token once;
+  update keeps it), token rotation, DELETE.
+- State (`withState`): failed while the last finished run failed; else
+  late after interval + grace since the last finished run (or creation);
+  running after a start; new; ok. `checkinLoop` writes every state every
+  30 s (0 or 1, so recovery shows at once) as
+  `vigil_checkin_state{checkin, state, severity}`; built-in
+  `CheckinMissed` / `CheckinFailed` take their severity from that label.
+- UI: Alerts → Check-ins (list, history per check-in, create/edit dialog,
+  the token once with ready curl lines). Browser-checked locally.
+- Not built: check-ins from the server config or `vigil apply` (API and
+  interface only); maintenance windows (step 2) will hold their alerts.
+
 ## Next
 
-- Incidents, items 1-7 of direction.md "Incidents: heartbeats to
-  postmortems" (agreed 2026-11-29): heartbeats first.
+- Incidents, items 2-7 of direction.md "Incidents: heartbeats to
+  postmortems" (agreed 2026-11-29): maintenance windows next.
 - Foundations, build order in `direction.md`: step 1 on paper (data
   classes, tenant model, envelope, retention, integrity claims), reviewed
   by a second model; step 3 (CI budgets) can run beside it; step 4 (mTLS,

@@ -86,6 +86,9 @@ large fleets. Expect rough edges, and please say what you find.
   for all of it and for changed system files, new root processes and shells
   in containers, and
   captures of what happened around a detection.
+- **Check-ins**: backups and cron jobs call vigil when they finish; an alert
+  when one is late or reports a failure, with each run's duration and
+  history.
 - **Access**: SSH logins from the journal, and with Portun (access requests
   and recorded server access) its health, its audit events and an alert for
   every SSH login that did not come through it; one dashboard for the whole

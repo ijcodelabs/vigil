@@ -149,6 +149,9 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	if err == nil {
 		err = initIdentities(st.db)
 	}
+	if err == nil {
+		err = initCheckins(st.db)
+	}
 	if err != nil {
 		st.Close()
 		return nil, fmt.Errorf("store: %w", err)
@@ -291,6 +294,7 @@ func (s *Server) Handler() http.Handler {
 	s.spanCostRoutes(mux)
 	s.markerRoutes(mux)
 	s.identityRoutes(mux)
+	s.checkinRoutes(mux)
 	mux.Handle("GET /docs/", ui.DocsHandler())
 	mux.Handle("/", ui.Handler())
 	return s.hardened(traced(mux))
@@ -431,6 +435,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.spendLoop(ctx)
 	go s.vaultLoop(ctx)
 	go s.deliveryLoop(ctx)
+	go s.checkinLoop(ctx)
 	go s.checkLoop(ctx)
 	go s.liveSessionLoop(ctx)
 	go func() { // rollouts move on by themselves
