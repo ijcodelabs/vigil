@@ -70,6 +70,11 @@ API) and `GET` `POST /api/v1/traces/query` (LogsQL over spans); see
 | `GET /api/v1/incidents` | resolved incidents, newest first; `?days=7` (at most 30), `?limit=100` (at most 500) |
 | `GET /api/v1/incidents/{id}` | one incident and its history (opened, resolved, reopened, acknowledged, silenced) |
 | `POST /api/v1/incidents/{id}/ack` | `{"comment": "…"}`: someone is on it; admin only. Lasts until the incident is resolved |
+| `POST /api/v1/incidents` | declare one by hand: `{"title": "…", "severity": "warning"}`; admin only. Answers `{"id": n}`. It stays open until resolved |
+| `POST /api/v1/incidents/{id}/owner`, `…/severity`, `…/notes` | `{"owner": "…"}`, `{"severity": "critical"}`, `{"text": "…"}`; admin only. Each is recorded in the history |
+| `POST /api/v1/incidents/{id}/resolve` | `{"comment": "…"}`: resolve a declared incident; admin only. Others resolve when their alert ends (404 here) |
+| `GET /api/v1/incidents/{id}/timeline` | the history merged with vigil's configuration changes from an hour before until the end: `time`, `kind` (`event` or `change`), `type`, `detail` |
+| `GET`, `POST /ack/{token}` | the acknowledge page of an alert's `ack_url` (no sign-in; the signed token is the credential) |
 | `GET /api/v1/ai` | whether AI is set up and paused, the model, what may be sent, the monthly budget and what was spent |
 | `PUT /api/v1/ai/paused` | `{"paused": true}`: stop sending anything; admin only |
 | `GET /api/v1/incidents/{id}/explain` | the evidence that would be sent, without sending it; admin only |

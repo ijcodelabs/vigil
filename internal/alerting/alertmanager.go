@@ -63,6 +63,11 @@ type Alert struct {
 }
 
 type Alertmanager struct {
+	// Annotate, if set before alerts are sent, adds annotations to each
+	// alert from its labels (the server's acknowledge link). An alert's own
+	// annotations win.
+	Annotate func(labels map[string]string) map[string]string
+
 	log         *slog.Logger
 	externalURL *url.URL
 	started     time.Time
@@ -272,6 +277,11 @@ func (a *Alertmanager) Send(ctx context.Context, alerts []Alert) error {
 		al.Labels, al.Annotations = model.LabelSet{}, model.LabelSet{}
 		for k, v := range in.Labels {
 			al.Labels[model.LabelName(k)] = model.LabelValue(v)
+		}
+		if a.Annotate != nil {
+			for k, v := range a.Annotate(in.Labels) {
+				al.Annotations[model.LabelName(k)] = model.LabelValue(v)
+			}
 		}
 		for k, v := range in.Annotations {
 			al.Annotations[model.LabelName(k)] = model.LabelValue(v)

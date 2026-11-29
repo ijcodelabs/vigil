@@ -7,7 +7,7 @@ import { ViewPrompt } from './views.js';
 // and asks the stores nothing; the links lead to the pages that do.
 
 const SEVERITY = { critical: 'bad', error: 'bad', warning: 'warn', info: 'info' };
-const KIND = { host_down: 'host down', security: 'security', slo: 'SLO', alert: 'alert' };
+const KIND = { host_down: 'host down', security: 'security', slo: 'SLO', alert: 'alert', manual: 'declared' };
 const n = (count, one, many = one + 's') => `${count} ${count === 1 ? one : many}`;
 const usd = v => '$' + (v >= 100 ? v.toFixed(0) : v >= 1 ? v.toFixed(2) : v.toFixed(3));
 const q = s => JSON.stringify(String(s));
@@ -66,6 +66,7 @@ function IncidentRow({ inc, admin, ai, onAck, onOpen, depth = 0 }) {
     <div class="muted" style="font-size: 13px; margin: 2px 0 0 2px">
       ${inc.resource}${inc.reopened > 0 ? ` · came back ${inc.reopened}×` : ''}
       ${inc.state === 'acknowledged' && html` · <strong>${inc.ack_by}</strong> is on it${inc.ack_comment ? ': ' + inc.ack_comment : ''}`}
+      ${inc.owner && html` · led by <strong>${inc.owner}</strong>`}
       ${links(inc).map(([label, href]) => html` · <a href=${href}>${label}</a>`)}
       ${admin && inc.state === 'open' && html` · <a href="#" onClick=${act(() => onAck(inc))}>I'm on it</a>`}
       ${admin && ai?.enabled && html` · <a href="#" onClick=${act(() => onOpen(inc.id, true))}>Explain</a>`}
@@ -76,7 +77,7 @@ function IncidentRow({ inc, admin, ai, onAck, onOpen, depth = 0 }) {
 }
 
 function History({ id, onClose, admin, ai, explain }) {
-  const { data, error } = useLoad(() => api('/api/v1/incidents/' + id), [id]);
+  const { data, error, reload } = useLoad(() => api('/api/v1/incidents/' + id), [id]);
   const inc = data?.incident;
   return html`<${Dialog} title=${inc ? inc.title : 'Incident'} wide onClose=${onClose}>
     <${ErrorBox} error=${error} />
@@ -85,13 +86,75 @@ function History({ id, onClose, admin, ai, explain }) {
       <${LikelyCauses} id=${id} />
       <${Explanations} id=${id} admin=${admin} ai=${ai} start=${explain} />
       <${PortunWork} id=${id} since=${inc.first_seen} />
-      <details style="margin-top: 10px"><summary class="muted" style="cursor: pointer">History (${data.events.length})</summary>
-        <div class="panel flush" style="margin-top: 6px"><table><tbody>${data.events.map(e => html`<tr>
-          <td style="white-space: nowrap">${new Date(e.time).toLocaleString()}</td><td>${e.type}</td><td class="muted">${e.detail}</td></tr>`)}</tbody></table></div></details>
+      ${admin && html`<${Work} inc=${inc} onChange=${reload} />`}
+      <${Timeline} id=${id} key=${data.events.length} />
       <details style="margin-top: 10px"><summary class="muted" style="cursor: pointer">Labels and annotations</summary>
         <pre class="secret" style="user-select: text">${JSON.stringify({ labels: inc.labels, annotations: inc.annotations }, null, 2)}</pre></details>`}
     <div class="actions"><span class="spacer"></span><button onClick=${onClose}>Close</button></div>
   <//>`;
+}
+
+// Work: what people do on an incident: who leads it, how bad it is, an
+// update for the others, and resolving one that was declared by hand.
+function Work({ inc, onChange }) {
+  const [error, setError] = useState(null);
+  const [note, setNote] = useState('');
+  const call = async (what, body) => {
+    setError(null);
+    try { await api(`/api/v1/incidents/${inc.id}/${what}`, { method: 'POST', body }); onChange(); return true; }
+    catch (e) { setError(e.message); return false; }
+  };
+  const done = inc.state === 'resolved';
+  return html`<div class="panel" style="margin: 10px 0">
+    <div class="row">
+      <label style="margin: 0">Led by <input style="width: 140px" defaultValue=${inc.owner || ''} placeholder="nobody"
+        onChange=${e => call('owner', { owner: e.target.value })} /></label>
+      <label style="margin: 0">Severity <select value=${inc.severity || 'warning'} onChange=${e => call('severity', { severity: e.target.value })}>
+        ${['info', 'warning', 'critical'].map(v => html`<option value=${v}>${v}</option>`)}</select></label>
+      <span class="spacer"></span>
+      ${inc.kind === 'manual' && !done && html`<button onClick=${() => {
+        const c = prompt('What fixed it? (optional)'); if (c !== null) call('resolve', { comment: c }); }}>Resolve</button>`}
+    </div>
+    <div class="row" style="margin-top: 8px">
+      <input style="flex: 1" value=${note} maxlength="2000" onInput=${e => setNote(e.target.value)} placeholder="An update for the others: what you found, what you are trying" />
+      <button disabled=${!note.trim()} onClick=${async () => { if (await call('notes', { text: note.trim() })) setNote(''); }}>Add update</button>
+    </div>
+    <${ErrorBox} error=${error} />
+  </div>`;
+}
+
+// Timeline: the incident's history merged with the changes made around it.
+function Timeline({ id }) {
+  const { data, error } = useLoad(() => api(`/api/v1/incidents/${id}/timeline`), [id]);
+  if (error) return html`<${ErrorBox} error=${error} />`;
+  if (!data) return null;
+  return html`<h3 style="margin: 14px 0 6px">Timeline</h3>
+    <div class="panel flush"><table><tbody>${data.map(e => html`<tr>
+      <td style="white-space: nowrap">${new Date(e.time).toLocaleString()}</td>
+      <td>${e.kind === 'change' ? html`<${Badge} kind="info">change<//>` : e.type}</td>
+      <td class=${e.type === 'note' ? '' : 'muted'}>${e.detail}</td></tr>`)}</tbody></table></div>`;
+}
+
+// Declare opens an incident by hand: something people noticed before any
+// alert, or that no alert covers.
+function Declare({ onClose }) {
+  const [error, setError] = useState(null);
+  const submit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      const out = await api('/api/v1/incidents', { method: 'POST', body: { title: f.get('title').trim(), severity: f.get('severity') } });
+      onClose(out.id);
+    } catch (err) { setError(err.message); }
+  };
+  return html`<${Dialog} title="Declare an incident" onClose=${() => onClose(null)}><form onSubmit=${submit}>
+    <div class="field"><label>What is wrong</label><input name="title" required maxlength="200" placeholder="Customers cannot log in" /></div>
+    <div class="field"><label>Severity</label><select name="severity">
+      <option value="warning">warning</option><option value="critical">critical</option><option value="info">info</option></select></div>
+    <p class="muted" style="font-size: 12.5px">It stays open until someone resolves it here; you lead it until you name someone else.</p>
+    <${ErrorBox} error=${error} />
+    <div class="actions"><button type="button" onClick=${() => onClose(null)}>Cancel</button><button class="primary">Declare</button></div>
+  </form><//>`;
 }
 
 // PortunWork: the Portun item an investigation of this incident belongs to, and
@@ -242,6 +305,7 @@ export function Home({ me, admin }) {
   const { data: ai, reload: reloadAI } = useLoad(() => api('/api/v1/ai'), []);
   const pause = paused => api('/api/v1/ai/paused', { method: 'PUT', body: { paused } }).then(reloadAI);
   const [ack, setAck] = useState(null);
+  const [declaring, setDeclaring] = useState(false);
   const [showSilenced, setShowSilenced] = useState(false);
   if (!b) return html`<${ErrorBox} error=${error} />${!error && html`<div class="empty">Loading…</div>`}`;
 
@@ -276,7 +340,7 @@ export function Home({ me, admin }) {
 
     ${admin && ai?.enabled && html`<${ViewPrompt} ai=${ai} onSpend=${reloadAI} />`}
 
-    <${Section} title="Needs attention">
+    <${Section} title="Needs attention" right=${admin && html`<button class="small" onClick=${() => setDeclaring(true)}>Declare incident</button>`}>
       ${loud.length ? loud.map(row) : html`<div class="empty" style="padding: 18px">
         ✓ Nothing needs attention${cov.silent.length ? ` — but ${n(cov.silent.length, 'agent')} ${cov.silent.length === 1 ? 'is' : 'are'} silent, so this may not be the whole picture` : '.'}</div>`}
       ${silenced.length > 0 && html`<p class="muted" style="margin: 10px 0 0">
@@ -318,5 +382,6 @@ export function Home({ me, admin }) {
     <//>`}
 
     ${history && html`<${History} id=${history.id} explain=${history.explain} admin=${admin} ai=${ai} onClose=${() => setHistory(null)} />`}
-    ${ack && html`<${Ack} inc=${ack} onClose=${done => { setAck(null); if (done) reload(); }} />`}`;
+    ${ack && html`<${Ack} inc=${ack} onClose=${done => { setAck(null); if (done) reload(); }} />`}
+    ${declaring && html`<${Declare} onClose=${id => { setDeclaring(false); if (id) { reload(); open(id); } }} />`}`;
 }

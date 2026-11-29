@@ -1843,10 +1843,31 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
   Save in one tick saves the old text (the handler is from the previous
   render); not a user-facing bug.
 
+## Incidents, step 4: people on incidents (built 2026-11-29)
+
+- `incidents`: kind `manual` (Declare: key `manual|<ns>`, resource
+  `manual:<id>`, owner = declarer; Sync never resolves it), column
+  `owner`, `SetOwner`, `SetSeverity`, `Note`, `ResolveManual` (manual and
+  open only); events declared/owner/severity/note.
+- `internal/server/incidentwork.go`: POST /api/v1/incidents and
+  /{id}/owner|severity|notes|resolve (admin), GET /{id}/timeline (events +
+  `configMarkers` from an hour before to the end). Acknowledge links:
+  `alerting.Alertmanager.Annotate` adds `ack_url` to every alert sent
+  through `Send` (rules, detections; not alerts posted to the AM API);
+  HMAC-SHA256 with a per-server key in setting `ack_link_key`, claim =
+  incident key from `incidents.FromAlert` + expiry (7 days, moved once a
+  day so the annotation is stable). GET /ack/{token} only shows; POST with
+  a name acknowledges as "<name> (via link from <addr>)".
+- UI: Home → Declare incident; the incident dialog has Led by, Severity,
+  Add update, Resolve (declared ones) and the Timeline.
+- Not built: "escalate" in the link (needs on-call); the link appears only
+  if a message template uses `{{ .Annotations.ack_url }}`, which the
+  trial's Telegram template does not yet.
+
 ## Next
 
 - Incidents, items 2-7 of direction.md "Incidents: heartbeats to
-  postmortems" (agreed 2026-11-29): people on incidents next; status page
+  postmortems" (agreed 2026-11-29): the postmortem draft next; status page
   email subscriptions wait for an SMTP account.
 - Foundations, build order in `direction.md`: step 1 on paper (data
   classes, tenant model, envelope, retention, integrity claims), reviewed

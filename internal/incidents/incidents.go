@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ const (
 	KindAlert    = "alert"
 	KindSecurity = "security" // a runtime detection
 	KindSLO      = "slo"      // an SLO spends its error budget too fast, or has spent it
+	// KindManual is declared by a person: no signal keeps it open, so only
+	// a person resolves it.
+	KindManual = "manual"
 )
 
 // States of an incident.
@@ -130,6 +134,7 @@ type Incident struct {
 	AckBy       string            `json:"ack_by,omitempty"`
 	AckAt       time.Time         `json:"ack_at,omitzero"`
 	AckComment  string            `json:"ack_comment,omitempty"`
+	Owner       string            `json:"owner,omitempty"` // who leads it
 	Reopened    int               `json:"reopened"`
 	Labels      map[string]string `json:"labels"`
 	Annotations map[string]string `json:"annotations"`
@@ -142,8 +147,10 @@ type Event struct {
 	ID       int64     `json:"id"`
 	Incident int64     `json:"incident"`
 	Time     time.Time `json:"time"`
-	Type     string    `json:"type"` // opened, resolved, reopened, acknowledged, silenced, unsilenced
-	Detail   string    `json:"detail,omitempty"`
+	// opened, resolved, reopened, acknowledged, silenced, unsilenced,
+	// declared, note, owner, severity
+	Type   string `json:"type"`
+	Detail string `json:"detail,omitempty"`
 }
 
 // Tracker keeps the incidents in the server's database.
@@ -168,6 +175,7 @@ func New(db *sql.DB) (*Tracker, error) {
 		`CREATE INDEX IF NOT EXISTS incidents_key ON incidents (key, resolved_at)`,
 		`ALTER TABLE incidents ADD COLUMN parent_resource TEXT NOT NULL DEFAULT ''`, // added later
 		`CREATE INDEX IF NOT EXISTS incidents_state ON incidents (state, last_seen)`,
+		`ALTER TABLE incidents ADD COLUMN owner TEXT NOT NULL DEFAULT ''`, // added later
 		`CREATE TABLE IF NOT EXISTS incident_events (id INTEGER PRIMARY KEY AUTOINCREMENT, incident INTEGER NOT NULL,
 			time INTEGER NOT NULL, type TEXT NOT NULL, detail TEXT NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS incident_events_incident ON incident_events (incident)`,
@@ -182,7 +190,7 @@ func New(db *sql.DB) (*Tracker, error) {
 }
 
 const columns = `id, key, kind, resource, parent_resource, agent, title, severity, state, silenced, parent, first_seen, last_seen,
-	resolved_at, ack_by, ack_at, ack_comment, reopened, labels, annotations`
+	resolved_at, ack_by, ack_at, ack_comment, reopened, labels, annotations, owner`
 
 type scanner interface{ Scan(...any) error }
 
@@ -194,7 +202,7 @@ func scan(row scanner) (Incident, error) {
 		labels, annotations          string
 	)
 	err := row.Scan(&in.ID, &in.Key, &in.Kind, &in.Resource, &in.ParentRes, &in.Agent, &in.Title, &in.Severity, &in.State, &silenced,
-		&in.Parent, &first, &last, &resolved, &in.AckBy, &ackAt, &in.AckComment, &in.Reopened, &labels, &annotations)
+		&in.Parent, &first, &last, &resolved, &in.AckBy, &ackAt, &in.AckComment, &in.Reopened, &labels, &annotations, &in.Owner)
 	if err != nil {
 		return in, err
 	}
@@ -315,7 +323,7 @@ func (t *Tracker) Sync(ctx context.Context, signals []Signal, now time.Time, res
 	}
 
 	for key, in := range open {
-		if !resolve || seen[key] || now.Sub(in.LastSeen) < t.Grace {
+		if !resolve || seen[key] || now.Sub(in.LastSeen) < t.Grace || in.Kind == KindManual {
 			continue
 		}
 		if _, err := tx.Exec(`UPDATE incidents SET state = ?, resolved_at = ?, parent = 0 WHERE id = ?`, StateResolved, now.Unix(), in.ID); err != nil {
@@ -360,6 +368,86 @@ func (t *Tracker) Acknowledge(ctx context.Context, id int64, user, comment strin
 		return err
 	}
 	return tx.Commit()
+}
+
+// Declare opens an incident a person saw before any alert did, or one no
+// alert will ever cover. It stays open until a person resolves it.
+func (t *Tracker) Declare(ctx context.Context, title, severity, user string, now time.Time) (int64, error) {
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	key := fmt.Sprintf("%s|%d", KindManual, now.UnixNano())
+	res, err := tx.Exec(`INSERT INTO incidents (key, kind, resource, agent, title, severity, state, silenced, first_seen, last_seen,
+		labels, annotations, owner) VALUES (?, ?, '', '', ?, ?, ?, 0, ?, ?, '{}', '{}', ?)`,
+		key, KindManual, title, severity, StateOpen, now.Unix(), now.Unix(), user)
+	if err != nil {
+		return 0, err
+	}
+	id, _ := res.LastInsertId()
+	if _, err := tx.Exec(`UPDATE incidents SET resource = ? WHERE id = ?`, fmt.Sprintf("manual:%d", id), id); err != nil {
+		return 0, err
+	}
+	if err := addEvent(tx, id, now, "declared", user); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+// change sets columns of an incident (where cond also holds) and records
+// what changed. With set empty it only records.
+func (t *Tracker) change(ctx context.Context, id int64, set, cond string, args []any, typ, detail string, now time.Time) error {
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if set != "" {
+		// cond ends in "AND ": its values come before the id's.
+		res, err := tx.Exec(`UPDATE incidents SET `+set+` WHERE `+cond+`id = ?`, append(args, id)...)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+	} else if err := tx.QueryRow(`SELECT id FROM incidents WHERE id = ?`, id).Scan(&id); err != nil {
+		return ErrNotFound
+	}
+	if err := addEvent(tx, id, now, typ, detail); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SetOwner names who leads the incident ("" for nobody).
+func (t *Tracker) SetOwner(ctx context.Context, id int64, owner, by string, now time.Time) error {
+	return t.change(ctx, id, "owner = ?", "", []any{owner}, "owner", strings.TrimSpace(by+": "+orNobody(owner)), now)
+}
+
+// SetSeverity changes how bad it is; a later alert may set it again.
+func (t *Tracker) SetSeverity(ctx context.Context, id int64, severity, by string, now time.Time) error {
+	return t.change(ctx, id, "severity = ?", "", []any{severity}, "severity", by+": "+severity, now)
+}
+
+// Note adds an update to the incident's history.
+func (t *Tracker) Note(ctx context.Context, id int64, text, by string, now time.Time) error {
+	return t.change(ctx, id, "", "", nil, "note", by+": "+text, now)
+}
+
+// ResolveManual closes a declared incident. Others resolve when their
+// signal is gone.
+func (t *Tracker) ResolveManual(ctx context.Context, id int64, by, comment string, now time.Time) error {
+	return t.change(ctx, id, "state = ?, resolved_at = ?, last_seen = ?", "kind = ? AND state != ? AND ",
+		[]any{StateResolved, now.Unix(), now.Unix(), KindManual, StateResolved}, "resolved", strings.TrimSpace(by+": "+comment), now)
+}
+
+func orNobody(s string) string {
+	if s == "" {
+		return "nobody"
+	}
+	return s
 }
 
 func (t *Tracker) list(ctx context.Context, where string, args ...any) ([]Incident, error) {
