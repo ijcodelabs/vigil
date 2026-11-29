@@ -152,6 +152,17 @@ Every issue, read and revocation is in the server's log. The token goes
 in the `Authorization: Bearer` header and is accepted on
 `/api/v1/evidence` only.
 
+## Check-ins
+
+| | |
+|---|---|
+| `POST /api/v1/checkins/{name}/ping` (or `GET`) | a job's call, with the check-in's own token as `Authorization: Bearer`; no other credential works. Query: `exit_code=N` (0 ok, anything else failed), or `result=ok`, `fail` or `start`. Answers `ok` |
+| `GET /api/v1/checkins` | every check-in: `name`, `description`, `interval_seconds`, `grace_seconds`, `severity`, `last_ping`, `last_done`, `last_done_result`, `last_start`, `last_duration_seconds`, `last_exit_code`, `state` (`new`, `ok`, `running`, `late`, `failed`) and `due` (when it counts as late) |
+| `GET /api/v1/checkins/{name}` | one check-in and its last 100 calls (`pings`: `time`, `result`, `duration_seconds`, `exit_code`, `from`) |
+| `PUT /api/v1/checkins/{name}` | create or change one; admin only. JSON: `interval` and `grace` as durations (`24h`, `30m`; interval 1m to 840h, grace up to 168h, 5m if left out), `severity` (`info`, `warning` default, `critical`), `description`. Every field is set, so send them all when changing one. A new check-in's answer holds its `token`, shown only then |
+| `POST /api/v1/checkins/{name}/token` | a new token, replacing the old one; admin only |
+| `DELETE /api/v1/checkins/{name}` | remove one and its history; admin only |
+
 ## Service level objectives
 
 | | |

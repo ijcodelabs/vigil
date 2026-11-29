@@ -76,3 +76,14 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: 'The delivery check of {{ $labels.receiver }} ({{ $labels.integration }}) fails; see Alerts > Contacts & routing'
+
+      # Check-ins (Alerts > Check-ins): a job that calls vigil when it
+      # finishes. Its severity is the check-in's own, from the metric.
+      - alert: CheckinMissed
+        expr: vigil_checkin_state{state="late"} == 1
+        annotations:
+          summary: 'The job {{ $labels.checkin }} has not checked in on time'
+      - alert: CheckinFailed
+        expr: vigil_checkin_state{state="failed"} == 1
+        annotations:
+          summary: 'The job {{ $labels.checkin }} reported that it failed'

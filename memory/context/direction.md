@@ -61,12 +61,11 @@ Items 1-7 of the 2026-11-29 comparison in gaps.md, one PR each, in this
 order; each one built, deployed to the trial, tested by the owner, then
 committed and opened as a PR on their word.
 
-1. **Heartbeat checks.** A check has a name, an expected interval and a
-   grace period; the job calls `POST /api/v1/heartbeats/<name>` (also GET,
-   for `curl` in cron) with its own token, optionally `/fail` or an exit
-   code. A missed or failed beat is a built-in alert per check
-   (`HeartbeatMissed`, `HeartbeatFailed`); last beat, duration and history
-   on a page. Defined in the server's config or the interface.
+1. **Heartbeat checks**, built 2026-11-29 as **check-ins** ("heartbeat"
+   is taken by agent liveness): `/api/v1/checkins/<name>/ping` with the
+   check-in's token, `exit_code` or `result=ok|fail|start`; built-in
+   `CheckinMissed`, `CheckinFailed`; Alerts → Check-ins. Interface and API
+   only so far, not the server config.
 2. **Maintenance windows.** Start, end (or recurring), what they cover
    (agents, services, checks by label); alerts matching them are held back
    in the way silences are, incidents are not opened, the time is left out

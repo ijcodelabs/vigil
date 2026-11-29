@@ -125,6 +125,8 @@ The group **builtin** always runs:
 | `SecretStoreLoginExpiring` | vigil's token for the secret store cannot be renewed and expires within three days |
 | `NotificationsFailing` | a contact's sends (one Telegram, one webhook, …) failed in the last 15 minutes and none succeeded; sent to the contacts that still work |
 | `NotificationCheckFailing` | the scheduled delivery check of a contact (see [Checked on a schedule](#checked-on-a-schedule)) failed twice in a row |
+| `CheckinMissed` | a job with a [check-in](#check-ins-jobs-that-report-when-they-finish) has not finished on time (its severity is the check-in's own) |
+| `CheckinFailed` | a job with a check-in reported that its last run failed |
 
 #### Laptops and other hosts that sleep
 
@@ -507,6 +509,50 @@ Good to know: what was announced is remembered in the server's memory.
 After a restart of the server, alerts that end while silenced do so
 quietly. `notify_silences: false` in the server config switches both
 messages off.
+
+## Check-ins: jobs that report when they finish
+
+A backup, a cron task or a nightly export runs on a schedule, and nothing
+notices when it stops. A **check-in** fixes that: the job calls vigil when
+it finishes, and vigil alerts when the call does not come in time, or when
+the call says the job failed.
+
+1. **Alerts → Check-ins → New check-in**: a name, how often the job runs
+   (`24h`, `15m`), how late it may be (`30m`), and the severity of its
+   alerts. Admins only.
+2. vigil shows the check-in's **token** once, with the commands to add to
+   the job. Keep it in a file only the job can read.
+3. At the end of the job:
+
+   ```bash
+   curl -fsS -m 10 --retry 3 -H "Authorization: Bearer $(cat /etc/vigil/nightly-backup.token)" \
+     "https://vigil.example.com/api/v1/checkins/nightly-backup/ping?exit_code=$?"
+   ```
+
+   `exit_code=0` (or no parameter) is a success, any other code a failure.
+   `?result=fail` says it failed without a code. Optionally call
+   `?result=start` when the job begins: vigil then shows how long it took.
+
+| State | Means |
+|---|---|
+| waiting for the first call | made, never called yet |
+| ok | the last run finished and succeeded, and the next is not due yet |
+| running | it called `start` and has not finished yet |
+| late | no run has finished for "runs every" plus "may be late by" (since the check-in was made, if it never called). Raises `CheckinMissed` |
+| failed | the last finished run failed. Raises `CheckinFailed` until a run succeeds |
+
+Clicking a check-in's name shows its last 100 calls: when, ok, failed or
+started, how long the run took, the exit code, and the address it came
+from. **New token** replaces the token (the old one stops working at
+once); **Delete** removes the check-in and its history.
+
+A token only reports for its own check-in, and only to the ping URL; it
+reads nothing. The ping accepts `GET` too, for tools that can only fetch a
+URL, but the token always goes in the `Authorization` header, never in the
+URL, so it does not end up in proxy logs. The state is written every 30
+seconds as `vigil_checkin_state{checkin, state, severity}`, with
+`vigil_checkin_last_done_timestamp_seconds` and
+`vigil_checkin_duration_seconds`, for dashboards and rules of your own.
 
 ## Alerts that do not come from a rule
 

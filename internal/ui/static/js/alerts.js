@@ -1,13 +1,14 @@
 import { html, useState, api, useLoad, Tabs, Badge, Chips, ErrorBox, Dialog, YamlEditor, ago, until, fmtNum } from './lib.js';
+import { Checkins } from './checkins.js';
 
 const AM = '/alertmanager/api/v2';
 const fingerprint = labels => Object.entries(labels).sort().map(([k, v]) => k + '=' + v).join('\u0001');
 
 export function Alerts({ route, admin }) {
-  const tabs = [['active', 'Alerts'], ['rules', 'Rules'], ['silences', 'Silences']];
+  const tabs = [['active', 'Alerts'], ['rules', 'Rules'], ['silences', 'Silences'], ['checkins', 'Check-ins']];
   if (admin) tabs.push(['contacts', 'Contacts & routing']);
   const tab = tabs.some(t => t[0] === route.parts[1]) ? route.parts[1] : 'active';
-  const View = { active: Active, rules: Rules, silences: Silences, contacts: Contacts }[tab];
+  const View = { active: Active, rules: Rules, silences: Silences, checkins: Checkins, contacts: Contacts }[tab];
   return html`
     <div class="head"><h1>Alerts</h1><span class="spacer"></span>
       <a class="btn" href="/docs/alerts" target="_blank" rel="noopener">Help</a></div>
