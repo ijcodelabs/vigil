@@ -37,6 +37,7 @@ function Active({ admin }) {
     return out.sort((a, b) => rank(a) - rank(b) || a.labels.alertname.localeCompare(b.labels.alertname));
   }, [], 10000);
   const [silence, setSilence] = useState(null);
+  const [ignore, setIgnore] = useState(null);
 
   return html`
     <${ErrorBox} error=${error} />
@@ -54,10 +55,12 @@ function Active({ admin }) {
           <td><${Chips} labels=${a.labels} skip=${['alertname', 'severity']} /></td>
           <td style="white-space: nowrap">${ago(a.activeAt)}</td>
           <td class="num mono">${a.value === undefined ? '' : fmtNum(a.value)}</td>
-          <td style="text-align: right">${admin && !a.silenced && html`<button class="small" onClick=${() => setSilence(a.labels)}>Silence</button>`}</td>
+          <td style="text-align: right; white-space: nowrap">${admin && !a.silenced && html`<button class="small" onClick=${() => setSilence(a.labels)}>Silence</button>
+            <button class="small" title="Keep it quiet until you say otherwise" onClick=${() => setIgnore(a.labels)}>Ignore</button>`}</td>
         </tr>`)}</tbody></table>`}</div>
     <p class="muted">Pending alerts have met their condition but not yet for as long as the rule requires. This list refreshes every 10 seconds.</p>
-    ${silence && html`<${SilenceForm} labels=${silence} onClose=${() => { setSilence(null); reload(); }} />`}`;
+    ${silence && html`<${SilenceForm} labels=${silence} onClose=${() => { setSilence(null); reload(); }} />`}
+    ${ignore && html`<${IgnoreForm} labels=${ignore} onClose=${() => { setIgnore(null); reload(); }} />`}`;
 }
 
 function Rules({ admin }) {
@@ -94,8 +97,17 @@ function Rules({ admin }) {
       onClose=${saved => { setEditing(false); if (saved) reload(); }} />`}`;
 }
 
+// managedBy tells silences vigil keeps itself (for an ignore or a
+// maintenance window) from those made by hand.
+const managedBy = s => s.createdBy.startsWith('ignore:') ? 'ignored' : s.createdBy.startsWith('maintenance:') ? 'maintenance' : '';
+
 function Silences({ admin }) {
   const { data, error, reload } = useLoad(() => api(AM + '/silences'), [], 15000);
+  const { data: ignores, reload: reloadIgnores } = useLoad(() => api('/api/v1/ignores'), [], 30000);
+  const unignore = async i => {
+    if (!confirm(`Stop ignoring these alerts? They notify again at once if they fire.\n\n${i.matchers.join('\n')}`)) return;
+    try { await api(`/api/v1/ignores/${i.id}`, { method: 'DELETE' }); reloadIgnores(); reload(); } catch (e) { alert(e.message); }
+  };
   const [adding, setAdding] = useState(false);
   const [showExpired, setShowExpired] = useState(false);
   const expire = async s => {
@@ -113,19 +125,55 @@ function Silences({ admin }) {
       ${admin && html`<button class="primary" onClick=${() => setAdding(true)}>New silence</button>`}
     </div>
     <${ErrorBox} error=${error} />
+    ${ignores?.length > 0 && html`<h2 class="section" style="margin-top: 0">Ignored alerts</h2>
+      <p class="muted" style="margin-top: -4px">Quiet until you stop ignoring them: vigil renews their silence every month.</p>
+      <div class="panel flush" style="margin-bottom: 18px"><table>
+        <thead><tr><th>Alerts where</th><th>Why</th><th>By</th><th>Since</th><th></th></tr></thead>
+        <tbody>${ignores.map(i => html`<tr>
+          <td>${i.matchers.map(m => html`<span class="chip">${m}</span>`)}</td><td>${i.reason}</td><td>${i.author}</td>
+          <td title=${new Date(i.created).toLocaleString()}>${new Date(i.created).toLocaleDateString()}</td>
+          <td style="text-align: right">${admin && html`<button class="small" onClick=${() => unignore(i)}>Stop ignoring</button>`}</td>
+        </tr>`)}</tbody></table></div>
+      <h2 class="section">Silences</h2>`}
     <div class="panel flush">${list.length === 0 ? html`<div class="empty">${data ? 'No silences.' : 'Loading…'}</div>` : html`<table>
       <thead><tr><th>State</th><th>Matches alerts where</th><th>Reason</th><th>By</th><th>Ends</th><th></th></tr></thead>
       <tbody>${list.map(s => html`<tr>
-        <td><${Badge} kind=${s.status.state === 'active' ? 'info' : 'off'}>${s.status.state === 'expired' ? 'ended' : s.status.state}<//></td>
+        <td><${Badge} kind=${s.status.state === 'active' ? 'info' : 'off'}>${s.status.state === 'expired' ? 'ended' : s.status.state}<//>
+          ${managedBy(s) && html` <span class="muted" style="font-size: 12px">${managedBy(s)}</span>`}</td>
         <td>${s.matchers.map(m => html`<span class="chip">${matcher(m)}</span>`)}</td>
         <td>${s.comment}</td><td>${s.createdBy}</td>
         <td style="white-space: nowrap" title=${new Date(s.endsAt).toLocaleString()}>${until(s.endsAt)}</td>
-        <td style="text-align: right">${admin && s.status.state !== 'expired' && html`<button class="small" onClick=${() => expire(s)}>End now</button>`}</td>
+        <td style="text-align: right">${admin && s.status.state !== 'expired' && !managedBy(s) && html`<button class="small" onClick=${() => expire(s)}>End now</button>`}</td>
       </tr>`)}</tbody></table>`}</div>
     ${adding && html`<${SilenceForm} labels=${{}} onClose=${() => { setAdding(false); reload(); }} />`}`;
 }
 
 const DURATIONS = [['1 hour', 1], ['2 hours', 2], ['4 hours', 4], ['8 hours', 8], ['1 day', 24], ['3 days', 72], ['1 week', 168]];
+
+// IgnoreForm ignores alerts until someone stops it: matchers as for a
+// silence (the alert's labels to start from, severity left out so a change
+// of severity stays ignored), and why.
+function IgnoreForm({ labels, onClose }) {
+  const [error, setError] = useState(null);
+  const initial = Object.entries(labels).filter(([k]) => k !== 'severity').sort().map(([k, v]) => `${k}=${v}`).join('\n');
+  const submit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      await api('/api/v1/ignores', { method: 'POST', body: { matchers: f.get('matchers').split('\n').map(l => l.trim()).filter(Boolean), reason: f.get('reason').trim() } });
+      onClose();
+    } catch (err) { setError(err.message); }
+  };
+  return html`<${Dialog} title="Ignore alerts" onClose=${onClose}><form onSubmit=${submit}>
+    <p class="muted" style="margin-top: 0">For alerts that are wrong on purpose. They stay quiet until you stop ignoring them under
+      Alerts → Silences; nobody has to silence them again every week.</p>
+    <div class="field"><label>Ignore alerts whose labels match all of these (one per line; widen it, e.g. alertname=~Haproxy.* for every HAProxy alert of a backend)</label>
+      <textarea name="matchers" rows="5" spellcheck="false" required defaultValue=${initial}></textarea></div>
+    <div class="field"><label>Why</label><input name="reason" required maxlength="300" placeholder="The archive backend is switched off on purpose" /></div>
+    <${ErrorBox} error=${error} />
+    <div class="actions"><button type="button" onClick=${onClose}>Cancel</button><button class="primary">Ignore</button></div>
+  </form><//>`;
+}
 
 // SilenceForm creates a silence. Matchers are one per line: label=value,
 // label!=value, label=~regex or label!~regex.

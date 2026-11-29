@@ -1897,6 +1897,19 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - With this, items 1-7 of the incident plan are built, on branch
   `incidents/heartbeats` (7 commits after the notes), none on the trial yet.
 
+## Ignore alerts (built 2026-11-29, asked by the owner on the trial)
+
+- `internal/server/ignores.go`: table `ignores` (matchers, reason, author,
+  silence id and end). `syncIgnores` runs with the maintenance loop: makes
+  the silence (30 days, created by `ignore:<author>`, comment "Ignored until
+  removed: …"), renews it when under 25 days are left, makes it again if it
+  was ended by hand; NotifySilence only the first time.
+- UI: Ignore next to Silence on an alert (labels prefilled without
+  severity); "Ignored alerts" at the top of Silences with Stop ignoring;
+  silences vigil keeps (ignore, maintenance) are marked and have no End now.
+- Asked for HAProxy backends on a home host that are off on purpose,
+  which the owner silenced by hand every week.
+
 ## Next
 
 - Incidents: items 1-7 built (2026-11-29); trial, the owner's test and PRs

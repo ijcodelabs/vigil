@@ -277,6 +277,7 @@ func (s *Server) maintenanceLoop(ctx context.Context) {
 	defer t.Stop()
 	for {
 		s.syncMaintenance(ctx, time.Now())
+		s.syncIgnores(ctx, time.Now())
 		select {
 		case <-ctx.Done():
 			return

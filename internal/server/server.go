@@ -66,16 +66,17 @@ func (s *Server) hardened(next http.Handler) http.Handler {
 var agentIDRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
 type Server struct {
-	cfg     *config.Server
-	log     *slog.Logger
-	store   *Store
-	metrics *url.URL
-	history *url.URL // nil: no long-term store (history.go)
-	logs    *url.URL
-	traces  *url.URL // nil: no trace store
-	vault   vault    // the secret store set up in the interface (secrets.go)
-	am      *alerting.Alertmanager
-	maintMu sync.Mutex // one syncMaintenance at a time
+	cfg      *config.Server
+	log      *slog.Logger
+	store    *Store
+	metrics  *url.URL
+	history  *url.URL // nil: no long-term store (history.go)
+	logs     *url.URL
+	traces   *url.URL // nil: no trace store
+	vault    vault    // the secret store set up in the interface (secrets.go)
+	am       *alerting.Alertmanager
+	maintMu  sync.Mutex // one syncMaintenance at a time
+	ignoreMu sync.Mutex // one syncIgnores at a time
 	// serviceInfo is the service owner fields, for the alert path.
 	serviceInfo atomic.Pointer[map[string]ServiceInfo]
 	live        liveSessions // AI coding sessions now (agentsessions.go)
@@ -166,6 +167,9 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	}
 	if err == nil {
 		err = initServiceInfo(st.db)
+	}
+	if err == nil {
+		err = initIgnores(st.db)
 	}
 	if err != nil {
 		st.Close()
@@ -315,6 +319,7 @@ func (s *Server) Handler() http.Handler {
 	s.incidentWorkRoutes(mux)
 	s.postmortemRoutes(mux)
 	s.serviceInfoRoutes(mux)
+	s.ignoreRoutes(mux)
 	mux.Handle("GET /docs/", ui.DocsHandler())
 	mux.Handle("/", ui.Handler())
 	return s.hardened(traced(mux))
