@@ -182,6 +182,21 @@ log lines written while handling that request (applications that log
 through OpenTelemetry attach the trace id), and a log line with a
 `trace_id` links back to its trace from Explore.
 
+### Who owns a service
+
+Under a service's name, admins can set its **owner** (a team or a person),
+a **runbook** link and a **chat channel**. Every alert whose `service`
+label names the service then carries them as the annotations
+`service_owner`, `runbook_url` and `chat_channel`, so a message template
+can say who to call and what to read first:
+
+```
+{{ with .Annotations.service_owner }}Owner: {{ . }}{{ end }}
+{{ with .Annotations.runbook_url }}<a href="{{ . }}">Runbook</a>{{ end }}
+```
+
+Emptying all three removes them.
+
 ## Counting versus storing
 
 Two things happen to every span, and they are separate on purpose:

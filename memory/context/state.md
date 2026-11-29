@@ -1876,10 +1876,19 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
   edit; `?format=md` downloads.
 - UI: Postmortem section in the incident dialog.
 
+## Incidents, step 6: service owner fields (built 2026-11-29)
+
+- `internal/server/serviceinfo.go`: table `service_info`, in memory as
+  `Server.serviceInfo` (reloaded on save and at alerting start).
+  `alertAnnotations` = service fields + `ack_url`, set as
+  `alerting.Alertmanager.Annotate`; the alert's own annotations win.
+  Runbook must be an http(s) link (no `javascript:`). All empty deletes.
+- UI: owner line under the service's name on its page, edit for admins.
+
 ## Next
 
 - Incidents, items 2-7 of direction.md "Incidents: heartbeats to
-  postmortems" (agreed 2026-11-29): service owner fields next; status page
+  postmortems" (agreed 2026-11-29): response numbers next; status page
   email subscriptions wait for an SMTP account.
 - Foundations, build order in `direction.md`: step 1 on paper (data
   classes, tenant model, envelope, retention, integrity claims), reviewed

@@ -54,10 +54,10 @@ function RangePicker({ range, setRange }) {
   return html`<${TimeRange} range=${range} setRange=${setRange} />`;
 }
 
-export function Services({ route }) {
+export function Services({ route, admin }) {
   const [, a, b] = route.parts;
   if (a === '~trace' && b) return html`<${TraceView} key=${b} id=${b} params=${route.params} />`;
-  if (a) return html`<${ServiceView} key=${a} name=${decodeURIComponent(a)} params=${route.params} />`;
+  if (a) return html`<${ServiceView} key=${a} name=${decodeURIComponent(a)} params=${route.params} admin=${admin} />`;
   return html`<${ServiceList} params=${route.params} />`;
 }
 
@@ -258,7 +258,38 @@ function CheckChange({ name, at }) {
       ${res.limits.length > 0 && html`<p class="muted" style="padding: 0 16px">${res.limits.join('. ')}.</p>`}</div>`}`;
 }
 
-function ServiceView({ name, params }) {
+// ServiceOwner: who owns the service, its runbook and its chat channel,
+// which every alert about the service carries too.
+function ServiceOwner({ name, admin }) {
+  const { data, reload } = useLoad(() => api('/api/v1/service-info'), [name]);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState(null);
+  const info = data?.[name] || {};
+  const save = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      await api(`/api/v1/service-info/${encodeURIComponent(name)}`, { method: 'PUT',
+        body: { owner: f.get('owner'), runbook: f.get('runbook'), channel: f.get('channel') } });
+      setEditing(false); setError(null); reload();
+    } catch (err) { setError(err.message); }
+  };
+  if (editing) return html`<form class="panel row" style="margin-bottom: 12px" onSubmit=${save}>
+    <input name="owner" defaultValue=${info.owner || ''} placeholder="Owner (team or person)" style="flex: 1" />
+    <input name="runbook" defaultValue=${info.runbook || ''} placeholder="Runbook link (https://…)" style="flex: 2" />
+    <input name="channel" defaultValue=${info.channel || ''} placeholder="Chat channel" style="flex: 1" />
+    <button type="button" onClick=${() => setEditing(false)}>Cancel</button><button class="primary">Save</button>
+    <${ErrorBox} error=${error} /></form>`;
+  const any = info.owner || info.runbook || info.channel;
+  return html`<p class="muted" style="margin: -6px 0 12px">
+    ${any ? html`${info.owner && html`Owned by <strong>${info.owner}</strong>`}
+      ${info.runbook && html` · <a href=${info.runbook} target="_blank" rel="noopener">Runbook</a>`}
+      ${info.channel && html` · ${info.channel}`}` : 'No owner set.'}
+    ${admin && html` · <a href="#" onClick=${e => { e.preventDefault(); setEditing(true); }}>${any ? 'Edit' : 'Set owner, runbook and channel'}</a>`}
+    ${any && html` <span title="Every alert with this service label carries these as service_owner, runbook_url and chat_channel">(also in its alerts)</span>`}</p>`;
+}
+
+function ServiceView({ name, params, admin }) {
   const [range, setRange, win] = useRange(params);
   const [errorsOnly, setErrorsOnly] = useState(params.get('errors') === '1');
   const [minMs, setMinMs] = useState(params.get('min') || '');
@@ -325,6 +356,7 @@ function ServiceView({ name, params }) {
   return html`
     <div class="head"><a href=${'#/services?' + new URLSearchParams(rangeParams(range))}>← Services</a><h1>${name}</h1><span class="spacer"></span>
       <${RangePicker} range=${range} setRange=${setRange} /></div>
+    <${ServiceOwner} name=${name} admin=${admin} />
     <${ErrorBox} error=${error} />
     ${data && html`
       <div class="grid">
