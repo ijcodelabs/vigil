@@ -538,6 +538,48 @@ that still fire notify again.
 Not yet: a window does not take its time out of SLO budgets or out of
 recovery numbers.
 
+## Status page
+
+`/status` on the server is a plain page (no script, refreshes every
+minute) for the people who use your services: one banner, the
+components and their state, notices you write, the maintenance running now
+or in the next 7 days, and each component's last 90 days.
+
+**Alerts → Status page → Edit components** (admins) holds its settings:
+
+```yaml
+title: Shop status
+public: false          # true: anyone with the link sees /status, without signing in
+components:
+  - name: api
+    title: API
+    description: What the apps talk to
+    matchers: [service=shop-api]
+  - name: website
+    title: Website
+    matchers: ['alertname=ProbeFailing', 'probe=shop-home']
+```
+
+A component's state comes from the alerts whose labels match all of its
+matchers: a **critical** one firing is an *outage*, a warning a
+*degradation*; alerts held back by a [maintenance
+window](#maintenance-windows) show as *maintenance*; alerts silenced by
+hand and `info` alerts do not count. The day bars keep each day's worst
+state (UTC).
+
+**New notice** writes what people should know: a title, an impact (none,
+minor, major), the components it is about, and a message. **Update** adds
+the next step (identified, monitoring, ...) until **resolved**; resolved
+notices stay on the page for 7 days. An open notice makes the banner at
+least *degraded* (minor) or *outage* (major).
+
+What the page never shows: alerts, their labels, hosts, matchers or who
+wrote a notice. Only the titles and messages you wrote and the states.
+While `public` is false only signed-in users see it.
+
+Not yet: email subscriptions for people who want to be told when the
+status changes.
+
 ## Check-ins: jobs that report when they finish
 
 A backup, a cron task or a nightly export runs on a schedule, and nothing

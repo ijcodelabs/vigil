@@ -84,3 +84,26 @@ func (a *Alertmanager) ExpireSilence(ctx context.Context, id string) error {
 	}
 	return err
 }
+
+// Matches says whether every matcher matches the labels.
+func Matches(ms []*pb.Matcher, l map[string]string) bool {
+	for _, m := range ms {
+		v := l[m.Name]
+		switch m.Type {
+		case pb.Matcher_EQUAL:
+			if v != m.Pattern {
+				return false
+			}
+		case pb.Matcher_NOT_EQUAL:
+			if v == m.Pattern {
+				return false
+			}
+		case pb.Matcher_REGEXP, pb.Matcher_NOT_REGEXP:
+			re, err := regexp.Compile("^(?:" + m.Pattern + ")$")
+			if err != nil || re.MatchString(v) != (m.Type == pb.Matcher_REGEXP) {
+				return false
+			}
+		}
+	}
+	return true
+}

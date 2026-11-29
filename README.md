@@ -86,6 +86,9 @@ large fleets. Expect rough edges, and please say what you find.
   for all of it and for changed system files, new root processes and shells
   in containers, and
   captures of what happened around a detection.
+- **Status page** at `/status`, internal or public: components whose state
+  comes from your alerts, notices you write, maintenance, 90 days of
+  history.
 - **Maintenance windows**: planned work, once or weekly, silences the alerts
   it covers and tells their contacts once.
 - **Check-ins**: backups and cron jobs call vigil when they finish; an alert

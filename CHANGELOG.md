@@ -16,6 +16,11 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Status page.** `/status`, signed-in users only unless set public:
+  components whose state comes from the alerts that match them (outage,
+  degraded, maintenance), notices written by hand with updates, the
+  maintenance windows, and 90 days of daily history. Alerts → Status page
+  edits the components (YAML) and the notices.
 - **Maintenance windows.** Alerts → Maintenance: planned work, once or
   weekly (days, time of day, length, time zone), with matchers like a
   silence. While a window runs vigil keeps a silence for it: notifications

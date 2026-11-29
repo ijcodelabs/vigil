@@ -1823,10 +1823,31 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
   behaviour), not kept from opening; the plan said "not opened".
 - Not built: leaving the time out of SLO budgets and recovery numbers.
 
+## Incidents, step 3: status page (built 2026-11-29)
+
+- `internal/server/statuspage.go` + `status.html` (html/template, no
+  script, CSP `default-src 'none'`): `/status` and `/api/v1/status`,
+  public only with `public: true` in the YAML config (setting
+  `status_page`). Components by alert matchers (critical firing = outage,
+  other firing = degraded, silenced by a running maintenance window =
+  maintenance; silenced by hand and `info` ignored). Open notices raise the
+  banner (minor degraded, major outage). `statusLoop` records each day's
+  worst state per component (`status_days`, ~100 days kept).
+- Notices: table `status_notices`, updates newest last, resolved ones on
+  the page for 7 days; authors stored, never shown.
+- The test checks nothing internal (labels, matchers, alert names) reaches
+  the public page or JSON.
+- Decided by default while the owner was away: internal unless switched
+  public; email subscriptions not built (need an SMTP account; asked).
+- UI: Alerts → Status page. A test quirk to remember: scripting input and
+  Save in one tick saves the old text (the handler is from the previous
+  render); not a user-facing bug.
+
 ## Next
 
 - Incidents, items 2-7 of direction.md "Incidents: heartbeats to
-  postmortems" (agreed 2026-11-29): the status page next.
+  postmortems" (agreed 2026-11-29): people on incidents next; status page
+  email subscriptions wait for an SMTP account.
 - Foundations, build order in `direction.md`: step 1 on paper (data
   classes, tenant model, envelope, retention, integrity claims), reviewed
   by a second model; step 3 (CI budgets) can run beside it; step 4 (mTLS,
