@@ -663,6 +663,42 @@ is wrong, with a history:
   is not the same as all clear.
 - Resolved incidents are kept for 30 days.
 
+### Working an incident
+
+Click an incident on Home to open it. Admins can:
+
+- **Name who leads it** (Led by) and **change its severity**.
+- **Add an update** for the others: what was found, what is being tried.
+  Updates go into the incident's **timeline**, together with its history
+  (opened, acknowledged, silenced, ...) and the configuration changes made
+  in vigil from an hour before it began until it ended.
+- **Declare an incident** (Home → Needs attention) for something people
+  noticed before any alert did, or that no alert covers. A declared
+  incident has no signal to end it: it stays open until someone
+  **resolves** it, with what fixed it. Its declarer leads it at first.
+
+### "I'm on it" from the notification
+
+Every alert carries an annotation `ack_url`: a link to a small page where
+whoever got the message says who they are and acknowledges the incident,
+without signing in to vigil. Opening the link changes nothing (chat apps
+fetch links to preview them); only the button does. The link is signed by
+the server, works only for that alert's incident and for 7 days, and the
+acknowledgement records the name given and the address it came from.
+
+Put it in your message template to use it, for example in a Telegram
+`message`:
+
+```
+{{ range .Alerts }}{{ .Annotations.summary }}
+{{ if .Annotations.ack_url }}<a href="{{ .Annotations.ack_url }}">I'm on it</a>{{ end }}
+{{ end }}
+```
+
+It needs `external_url` set in the server's config. Anyone who has the
+message can acknowledge with it, so keep alert messages in places only
+your team reads.
+
 The briefing also says how complete it is: how many agents report, which
 rules cannot be evaluated, how many silences are in effect. Each person
 has a "seen up to" marker, so the briefing can say what happened since

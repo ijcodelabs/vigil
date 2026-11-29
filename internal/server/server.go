@@ -304,6 +304,7 @@ func (s *Server) Handler() http.Handler {
 	s.checkinRoutes(mux)
 	s.maintenanceRoutes(mux)
 	s.statusRoutes(mux)
+	s.incidentWorkRoutes(mux)
 	mux.Handle("GET /docs/", ui.DocsHandler())
 	mux.Handle("/", ui.Handler())
 	return s.hardened(traced(mux))

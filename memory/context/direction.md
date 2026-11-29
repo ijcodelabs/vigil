@@ -73,10 +73,9 @@ committed and opened as a PR on their word.
 3. **Status page**, built 2026-11-29 at `/status`: components by alert
    matchers, notices, maintenance, 90 days; internal unless `public: true`.
    Email subscriptions (double opt-in) wait for an SMTP account.
-4. **People on incidents.** Manual declare, severity, owner, status,
-   updates; a timeline merging the incident's signals, changes, notes and
-   the AI explanation; acknowledge/escalate links (HMAC-signed, expiring)
-   in notifications.
+4. **People on incidents**, built 2026-11-29: declare, owner, severity,
+   updates, resolve (declared ones), a timeline with vigil's config changes;
+   `ack_url` on every alert (signed, 7 days). Escalate waits for on-call.
 5. **Postmortem draft** from the timeline with a template; Markdown export.
 6. **Service owner fields** on services, in alert labels/annotations.
 7. **Response numbers** on the incidents page and as metrics.

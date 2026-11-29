@@ -16,6 +16,12 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Working an incident.** Declare one by hand (Home), name who leads it,
+  change its severity, add updates, resolve a declared one; a timeline that
+  merges its history with vigil's configuration changes. Every alert gets
+  an `ack_url` annotation: a signed link (7 days) to an "I'm on it" page
+  that needs no sign-in. Add `{{ .Annotations.ack_url }}` to your message
+  templates to use it.
 - **Status page.** `/status`, signed-in users only unless set public:
   components whose state comes from the alerts that match them (outage,
   degraded, maintenance), notices written by hand with updates, the
