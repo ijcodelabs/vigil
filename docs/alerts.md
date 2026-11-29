@@ -677,6 +677,34 @@ Click an incident on Home to open it. Admins can:
   incident has no signal to end it: it stays open until someone
   **resolves** it, with what fixed it. Its declarer leads it at first.
 
+### Postmortem
+
+At the bottom of an incident, **Draft from the timeline** writes a
+postmortem from what vigil recorded: the template's headings, the
+incident's facts (severity, when it began and ended, how long it lasted,
+who acknowledged and after how long, who led it) and the timeline as a
+table, with the rest left for you to write. **Draft with AI** (when an AI
+provider is set up, see [Explaining incidents](home.md)) has the model
+fill in every section from those facts only, blameless, writing
+"Unknown: to fill in" where the record says nothing; it is counted with
+the other AI calls and their cost. Edit it in place, **Save**, and
+**Download .md** to share it. Drafting again replaces the text.
+
+The template is Markdown with `{{title}}` and `{{timeline}}` where those
+go; `PUT /api/v1/postmortem/template` changes it (admin):
+
+```markdown
+# Postmortem: {{title}}
+## Summary
+## Impact
+## Timeline
+{{timeline}}
+## Cause
+## What went well
+## What went badly
+## Actions
+```
+
 ### "I'm on it" from the notification
 
 Every alert carries an annotation `ack_url`: a link to a small page where

@@ -88,6 +88,7 @@ function History({ id, onClose, admin, ai, explain }) {
       <${PortunWork} id=${id} since=${inc.first_seen} />
       ${admin && html`<${Work} inc=${inc} onChange=${reload} />`}
       <${Timeline} id=${id} key=${data.events.length} />
+      <${PostmortemDraft} id=${id} admin=${admin} ai=${ai} />
       <details style="margin-top: 10px"><summary class="muted" style="cursor: pointer">Labels and annotations</summary>
         <pre class="secret" style="user-select: text">${JSON.stringify({ labels: inc.labels, annotations: inc.annotations }, null, 2)}</pre></details>`}
     <div class="actions"><span class="spacer"></span><button onClick=${onClose}>Close</button></div>
@@ -133,6 +134,43 @@ function Timeline({ id }) {
       <td style="white-space: nowrap">${new Date(e.time).toLocaleString()}</td>
       <td>${e.kind === 'change' ? html`<${Badge} kind="info">change<//>` : e.type}</td>
       <td class=${e.type === 'note' ? '' : 'muted'}>${e.detail}</td></tr>`)}</tbody></table></div>`;
+}
+
+// PostmortemDraft: a draft from what vigil recorded, following the
+// owner's template, edited here and taken away as Markdown.
+function PostmortemDraft({ id, admin, ai }) {
+  const { data, error, reload } = useLoad(() => api(`/api/v1/incidents/${id}/postmortem`).catch(e =>
+    e.message.includes('no postmortem') ? null : Promise.reject(e)), [id]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const [text, setText] = useState(null);
+  const draft = async withAI => {
+    if (data && !confirm('Write a new draft? The current text is replaced.')) return;
+    setBusy(true); setErr(null);
+    try { await api(`/api/v1/incidents/${id}/postmortem`, { method: 'POST', body: { ai: withAI } }); setText(null); reload(); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const save = async () => {
+    setErr(null);
+    try { await api(`/api/v1/incidents/${id}/postmortem`, { method: 'PUT', body: { markdown: text } }); setText(null); reload(); }
+    catch (e) { setErr(e.message); }
+  };
+  return html`<h3 style="margin: 14px 0 6px">Postmortem</h3>
+    <${ErrorBox} error=${error || err} />
+    ${admin && html`<div class="row" style="margin-bottom: 8px">
+      <button disabled=${busy} onClick=${() => draft(false)}>${data ? 'Redraft' : 'Draft'} from the timeline</button>
+      ${ai?.enabled && html`<button disabled=${busy} onClick=${() => draft(true)}>${busy ? 'Writing…' : `${data ? 'Redraft' : 'Draft'} with AI`}</button>`}
+      <span class="spacer"></span>
+      ${data && html`<a href=${`/api/v1/incidents/${id}/postmortem?format=md`}>Download .md</a>`}
+    </div>`}
+    ${data ? html`
+      <textarea rows="16" spellcheck="true" readonly=${!admin} key=${data.updated} defaultValue=${data.markdown}
+        onInput=${e => setText(e.target.value)}></textarea>
+      <div class="row" style="margin-top: 6px"><span class="muted" style="font-size: 12.5px">
+        ${data.model ? `Drafted with ${data.model}; ` : ''}last saved by ${data.author}, ${ago(data.updated)}</span>
+        <span class="spacer"></span>
+        ${admin && html`<button class="primary" disabled=${text === null} onClick=${save}>Save</button>`}</div>`
+      : html`<p class="muted" style="margin: 0">No postmortem yet.${admin ? ' A draft uses the facts and the timeline above; edit it before you share it.' : ''}</p>`}`;
 }
 
 // Declare opens an incident by hand: something people noticed before any

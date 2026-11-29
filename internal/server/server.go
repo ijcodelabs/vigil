@@ -159,6 +159,9 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	if err == nil {
 		err = initStatusPage(st.db)
 	}
+	if err == nil {
+		err = initPostmortems(st.db)
+	}
 	if err != nil {
 		st.Close()
 		return nil, fmt.Errorf("store: %w", err)
@@ -305,6 +308,7 @@ func (s *Server) Handler() http.Handler {
 	s.maintenanceRoutes(mux)
 	s.statusRoutes(mux)
 	s.incidentWorkRoutes(mux)
+	s.postmortemRoutes(mux)
 	mux.Handle("GET /docs/", ui.DocsHandler())
 	mux.Handle("/", ui.Handler())
 	return s.hardened(traced(mux))
