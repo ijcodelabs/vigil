@@ -22,6 +22,9 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
   an `ack_url` annotation: a signed link (7 days) to an "I'm on it" page
   that needs no sign-in. Add `{{ .Annotations.ack_url }}` to your message
   templates to use it.
+- **Ignore alerts.** Alerts → Ignore keeps alerts that are wrong on purpose
+  quiet until you stop ignoring them: a silence vigil renews by itself,
+  listed under Silences.
 - **Response numbers.** Home shows the last 30 days: incidents by
   severity and service, time until acknowledged and until ended (median and
   90th percentile), and how many came back;

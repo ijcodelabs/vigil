@@ -75,6 +75,9 @@ API) and `GET` `POST /api/v1/traces/query` (LogsQL over spans); see
 | `POST /api/v1/incidents/{id}/resolve` | `{"comment": "…"}`: resolve a declared incident; admin only. Others resolve when their alert ends (404 here) |
 | `GET /api/v1/incidents/stats?days=30` | response numbers of the last 1 to 30 days: `total`, `open`, `by_severity`, `by_service`, `acked`, `ack_median_seconds`, `ack_p90_seconds`, `resolved`, `resolve_median_seconds`, `resolve_p90_seconds`, `silenced`, `declared`, `came_back` |
 | `GET /api/v1/incidents/{id}/timeline` | the history merged with vigil's configuration changes from an hour before until the end: `time`, `kind` (`event` or `change`), `type`, `detail` |
+| `GET /api/v1/ignores` | ignored alerts: `id`, `matchers`, `reason`, `author`, `created`, `active` |
+| `POST /api/v1/ignores` | ignore alerts until removed: `{"matchers": ["proxy=backend_archive"], "reason": "…"}`; admin only |
+| `DELETE /api/v1/ignores/{id}` | stop ignoring; ends the silence; admin only |
 | `GET /api/v1/service-info` | the owner fields of every service: `{"shop-api": {"owner", "runbook", "channel", "author", "updated"}}` |
 | `PUT /api/v1/service-info/{name}` | set a service's `owner`, `runbook` (an http(s) link) and `channel`; all empty removes them; admin only. Added to that service's alerts as `service_owner`, `runbook_url`, `chat_channel` |
 | `GET /api/v1/incidents/{id}/postmortem` | the stored draft (`markdown`, `created`, `updated`, `author`, `model`); `?format=md` downloads it; 404 before the first draft |

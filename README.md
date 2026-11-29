@@ -98,7 +98,8 @@ large fleets. Expect rough edges, and please say what you find.
   comes from your alerts, notices you write, maintenance, 90 days of
   history.
 - **Maintenance windows**: planned work, once or weekly, silences the alerts
-  it covers and tells their contacts once.
+  it covers and tells their contacts once. **Ignore** keeps alerts that are
+  wrong on purpose quiet until you stop it.
 - **Check-ins**: backups and cron jobs call vigil when they finish; an alert
   when one is late or reports a failure, with each run's duration and
   history.

@@ -480,6 +480,25 @@ amtool --alertmanager.url=https://vigil.example.com/alertmanager silence add ale
 
 (give it the admin token with `--http.config.file`).
 
+### Ignoring alerts
+
+Some alerts are wrong on purpose: a backend switched off, a host kept for
+tests. **Ignore** on an alert's row keeps such alerts quiet until you say
+otherwise, so nobody has to silence them again every week. The form starts
+from the alert's labels (severity left out, so a change of severity stays
+ignored); widen it to cover more, for example `alertname=~Haproxy.*` for
+every HAProxy alert of one backend. A reason is required.
+
+An ignore is a silence vigil keeps renewing (a month at a time, renewed
+before it ends, made again if someone ends it under Silences). Ignored
+alerts are listed at the top of **Silences**; **Stop ignoring** ends it,
+and the alerts notify again at once if they fire. The contacts are told
+once, when the ignore is made.
+
+For alerts that should never exist, changing the rule (or the HAProxy
+backend) is still the better fix; an ignore is for "off for now, maybe for
+long".
+
 ### Who hears about a silence
 
 Alertmanager itself says nothing about a silenced alert. vigil adds two
