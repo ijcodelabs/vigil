@@ -1864,10 +1864,22 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
   if a message template uses `{{ .Annotations.ack_url }}`, which the
   trial's Telegram template does not yet.
 
+## Incidents, step 5: postmortem drafts (built 2026-11-29)
+
+- `internal/server/postmortem.go`: table `postmortems` (one per incident),
+  template in setting `postmortem_template` (`{{title}}`, `{{timeline}}`
+  required). `incidentFacts` = facts list + timeline table (events and
+  `configMarkers`). POST without AI fills the template; with AI it goes
+  through `callAI` (tool `postmortem`, prompt `postmortem-v1`, schema
+  `{markdown}`) with the facts, timeline and the latest explanation not
+  marked wrong; "Facts recorded by vigil" appended either way. PUT saves an
+  edit; `?format=md` downloads.
+- UI: Postmortem section in the incident dialog.
+
 ## Next
 
 - Incidents, items 2-7 of direction.md "Incidents: heartbeats to
-  postmortems" (agreed 2026-11-29): the postmortem draft next; status page
+  postmortems" (agreed 2026-11-29): service owner fields next; status page
   email subscriptions wait for an SMTP account.
 - Foundations, build order in `direction.md`: step 1 on paper (data
   classes, tenant model, envelope, retention, integrity claims), reviewed

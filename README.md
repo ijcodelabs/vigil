@@ -88,7 +88,8 @@ large fleets. Expect rough edges, and please say what you find.
   captures of what happened around a detection.
 - **Working incidents**: declare one by hand, name who leads it, change its
   severity, post updates, a timeline with the changes made around it, and
-  an "I'm on it" link in every alert message.
+  an "I'm on it" link in every alert message; a postmortem draft from the
+  timeline (or written by AI from it) to edit and download as Markdown.
 - **Status page** at `/status`, internal or public: components whose state
   comes from your alerts, notices you write, maintenance, 90 days of
   history.

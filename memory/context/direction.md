@@ -76,7 +76,8 @@ committed and opened as a PR on their word.
 4. **People on incidents**, built 2026-11-29: declare, owner, severity,
    updates, resolve (declared ones), a timeline with vigil's config changes;
    `ack_url` on every alert (signed, 7 days). Escalate waits for on-call.
-5. **Postmortem draft** from the timeline with a template; Markdown export.
+5. **Postmortem draft**, built 2026-11-29: from the facts and timeline, in
+   the owner's template, by hand or AI; edit, Markdown download.
 6. **Service owner fields** on services, in alert labels/annotations.
 7. **Response numbers** on the incidents page and as metrics.
 
