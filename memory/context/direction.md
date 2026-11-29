@@ -66,10 +66,10 @@ committed and opened as a PR on their word.
    check-in's token, `exit_code` or `result=ok|fail|start`; built-in
    `CheckinMissed`, `CheckinFailed`; Alerts → Check-ins. Interface and API
    only so far, not the server config.
-2. **Maintenance windows.** Start, end (or recurring), what they cover
-   (agents, services, checks by label); alerts matching them are held back
-   in the way silences are, incidents are not opened, the time is left out
-   of SLO error budgets and recovery numbers, and the status page shows it.
+2. **Maintenance windows**, built 2026-11-29: one-off or weekly, matchers
+   like a silence; the server keeps an Alertmanager silence per running
+   occurrence. Incidents open marked silenced; the SLO and recovery
+   exclusion is not built yet. The status page shows them (step 3).
 3. **Status page.** Components mapped to checks, SLOs or services; state
    from them, notices written by hand, history of 90 days; served by the
    server without sign-in at a path the owner picks; email subscriptions

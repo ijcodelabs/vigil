@@ -75,6 +75,7 @@ type Server struct {
 	traces  *url.URL // nil: no trace store
 	vault   vault    // the secret store set up in the interface (secrets.go)
 	am      *alerting.Alertmanager
+	maintMu sync.Mutex   // one syncMaintenance at a time
 	live    liveSessions // AI coding sessions now (agentsessions.go)
 	rules   *rules.Manager
 	runCtx  context.Context // lifetime of the rule loops
@@ -151,6 +152,9 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	}
 	if err == nil {
 		err = initCheckins(st.db)
+	}
+	if err == nil {
+		err = initMaintenance(st.db)
 	}
 	if err != nil {
 		st.Close()
@@ -295,6 +299,7 @@ func (s *Server) Handler() http.Handler {
 	s.markerRoutes(mux)
 	s.identityRoutes(mux)
 	s.checkinRoutes(mux)
+	s.maintenanceRoutes(mux)
 	mux.Handle("GET /docs/", ui.DocsHandler())
 	mux.Handle("/", ui.Handler())
 	return s.hardened(traced(mux))
@@ -436,6 +441,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.vaultLoop(ctx)
 	go s.deliveryLoop(ctx)
 	go s.checkinLoop(ctx)
+	go s.maintenanceLoop(ctx)
 	go s.checkLoop(ctx)
 	go s.liveSessionLoop(ctx)
 	go func() { // rollouts move on by themselves
