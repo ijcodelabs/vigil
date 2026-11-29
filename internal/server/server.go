@@ -75,21 +75,23 @@ type Server struct {
 	traces  *url.URL // nil: no trace store
 	vault   vault    // the secret store set up in the interface (secrets.go)
 	am      *alerting.Alertmanager
-	maintMu sync.Mutex   // one syncMaintenance at a time
-	live    liveSessions // AI coding sessions now (agentsessions.go)
-	rules   *rules.Manager
-	runCtx  context.Context // lifetime of the rule loops
-	logins  loginLimiter
-	started time.Time
-	proxies []*net.IPNet // trusted_proxies, parsed
-	limiter ingestLimiter
-	series  seriesLimiter
-	slots   chan struct{} // nil: no bound on batches in flight
-	busy    atomic.Uint64
-	tokenMu sync.Mutex
-	tokens  map[string]string // token hash -> agent id
-	touchMu sync.Mutex
-	touched map[string]touchState
+	maintMu sync.Mutex // one syncMaintenance at a time
+	// serviceInfo is the service owner fields, for the alert path.
+	serviceInfo atomic.Pointer[map[string]ServiceInfo]
+	live        liveSessions // AI coding sessions now (agentsessions.go)
+	rules       *rules.Manager
+	runCtx      context.Context // lifetime of the rule loops
+	logins      loginLimiter
+	started     time.Time
+	proxies     []*net.IPNet // trusted_proxies, parsed
+	limiter     ingestLimiter
+	series      seriesLimiter
+	slots       chan struct{} // nil: no bound on batches in flight
+	busy        atomic.Uint64
+	tokenMu     sync.Mutex
+	tokens      map[string]string // token hash -> agent id
+	touchMu     sync.Mutex
+	touched     map[string]touchState
 	// rolloutMu keeps a profile save, a rollout action and the periodic
 	// step from interleaving: each leaves profiles and rollouts consistent.
 	rolloutMu sync.Mutex
@@ -161,6 +163,9 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	}
 	if err == nil {
 		err = initPostmortems(st.db)
+	}
+	if err == nil {
+		err = initServiceInfo(st.db)
 	}
 	if err != nil {
 		st.Close()
@@ -309,6 +314,7 @@ func (s *Server) Handler() http.Handler {
 	s.statusRoutes(mux)
 	s.incidentWorkRoutes(mux)
 	s.postmortemRoutes(mux)
+	s.serviceInfoRoutes(mux)
 	mux.Handle("GET /docs/", ui.DocsHandler())
 	mux.Handle("/", ui.Handler())
 	return s.hardened(traced(mux))

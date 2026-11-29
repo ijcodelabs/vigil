@@ -22,6 +22,9 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
   an `ack_url` annotation: a signed link (7 days) to an "I'm on it" page
   that needs no sign-in. Add `{{ .Annotations.ack_url }}` to your message
   templates to use it.
+- **Service owners.** A service's page holds its owner, runbook link and
+  chat channel; every alert with that `service` label carries them as
+  `service_owner`, `runbook_url` and `chat_channel`.
 - **Postmortem drafts.** An incident's dialog drafts a postmortem from what
   vigil recorded (facts and timeline) in a template you keep, or has the AI
   provider write it from those facts only; edit, save, download as `.md`.

@@ -90,6 +90,8 @@ large fleets. Expect rough edges, and please say what you find.
   severity, post updates, a timeline with the changes made around it, and
   an "I'm on it" link in every alert message; a postmortem draft from the
   timeline (or written by AI from it) to edit and download as Markdown.
+- **Service owners**: owner, runbook and chat channel per service, carried in
+  every alert about it.
 - **Status page** at `/status`, internal or public: components whose state
   comes from your alerts, notices you write, maintenance, 90 days of
   history.

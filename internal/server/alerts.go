@@ -71,7 +71,8 @@ func (s *Server) startAlerting() error {
 	if err != nil {
 		return fmt.Errorf("alertmanager: %w", err)
 	}
-	am.Annotate = s.ackAnnotations
+	s.loadServiceInfo()
+	am.Annotate = s.alertAnnotations
 	conf, err := s.store.Setting(settingAlerting, alerting.DefaultConfig)
 	if err == nil {
 		err = am.Apply(conf)

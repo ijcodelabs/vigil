@@ -78,7 +78,8 @@ committed and opened as a PR on their word.
    `ack_url` on every alert (signed, 7 days). Escalate waits for on-call.
 5. **Postmortem draft**, built 2026-11-29: from the facts and timeline, in
    the owner's template, by hand or AI; edit, Markdown download.
-6. **Service owner fields** on services, in alert labels/annotations.
+6. **Service owner fields**, built 2026-11-29: owner, runbook, channel per
+   service, as annotations on its alerts.
 7. **Response numbers** on the incidents page and as metrics.
 
 ## Runtime security: container setup, a rule pack, escapes (agreed 2026-11-21)
