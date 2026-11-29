@@ -80,7 +80,8 @@ committed and opened as a PR on their word.
    the owner's template, by hand or AI; edit, Markdown download.
 6. **Service owner fields**, built 2026-11-29: owner, runbook, channel per
    service, as annotations on its alerts.
-7. **Response numbers** on the incidents page and as metrics.
+7. **Response numbers**, built 2026-11-29: on Home and from
+   `/api/v1/incidents/stats` (not as metrics yet).
 
 ## Runtime security: container setup, a rule pack, escapes (agreed 2026-11-21)
 

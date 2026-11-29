@@ -50,6 +50,13 @@ func TestIncidentWork(t *testing.T) {
 	if !strings.Contains(one, `"state":"resolved"`) || !strings.Contains(one, `"owner":"ada"`) {
 		t.Errorf("after resolving: %s", one)
 	}
+	_, stats := admin("GET", "/api/v1/incidents/stats?days=7", "")
+	if !strings.Contains(stats, `"total":1`) || !strings.Contains(stats, `"declared":1`) || !strings.Contains(stats, `"resolved":1`) {
+		t.Errorf("stats: %s", stats)
+	}
+	if code, _ := admin("GET", "/api/v1/incidents/stats?days=99", ""); code != 400 {
+		t.Errorf("99 days: %d", code)
+	}
 	if code, _, _ := newClient(t, central.URL).do("POST", "/api/v1/incidents", `{"title":"x"}`); code != 401 {
 		t.Errorf("anonymous declare: %d", code)
 	}

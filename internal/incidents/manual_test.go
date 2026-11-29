@@ -58,3 +58,34 @@ func TestManualIncidents(t *testing.T) {
 		t.Errorf("resolving an alert's incident by hand: %v", err)
 	}
 }
+
+func TestStats(t *testing.T) {
+	db, _ := sql.Open("sqlite", t.TempDir()+"/i.db")
+	tr, err := New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, t0 := context.Background(), time.Now().Add(-48*time.Hour)
+	sig := func(name, svc, sev string) Signal {
+		l := map[string]string{"alertname": name, "service": svc, "severity": sev}
+		return Signal{Key: "alert|" + name + "|" + svc, Kind: KindAlert, Resource: "service:" + svc, Severity: sev, Title: name, Labels: l, Since: t0}
+	}
+	a, b := sig("Errors", "shop-api", "critical"), sig("Slow", "shop-web", "warning")
+	tr.Sync(ctx, []Signal{a, b}, t0, true)
+	ia, _ := tr.ByKey(ctx, a.Key)
+	tr.Acknowledge(ctx, ia.ID, "ada", "", t0.Add(4*time.Minute))
+	tr.Sync(ctx, []Signal{b}, t0.Add(30*time.Minute), true) // a resolved after 30 min
+	tr.Declare(ctx, "Payments", "critical", "ada", t0.Add(time.Hour))
+
+	st, err := tr.StatsSince(ctx, t0.Add(-time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Total != 3 || st.BySeverity["critical"] != 2 || st.ByService["shop-api"] != 1 || st.ByService["shop-web"] != 1 ||
+		st.Acked != 1 || st.AckMedian != 240 || st.Resolved != 1 || st.ResolveMed != 1800 || st.Open != 2 || st.Declared != 1 {
+		t.Errorf("stats: %+v", st)
+	}
+	if q := quantile([]float64{10, 20, 30, 40, 50, 60, 70, 80, 90, 100}, 0.9); q != 90 {
+		t.Errorf("p90 of 10..100: %v", q)
+	}
+}

@@ -6,6 +6,15 @@ a dashboard. It reads one answer the server keeps up to date in the
 background (`GET /api/v1/briefing`), so it opens at once and puts no load
 on the stores; the links lead to the pages that do.
 
+## Response, last 30 days
+
+How the last 30 days went, once there were incidents: how many, by
+severity; how long until someone took one on (acknowledged) and until it
+ended, as the median and the time 90% stayed within; how many came back;
+and the services (or resources) with the most incidents. Declared
+incidents count, grouped as "declared by hand". The same numbers come
+from `GET /api/v1/incidents/stats?days=N`.
+
 ## What it shows
 
 - **Since you last looked:** how many incidents were opened and resolved

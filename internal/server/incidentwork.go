@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -110,6 +111,25 @@ func (s *Server) incidentWorkRoutes(mux *http.ServeMux) {
 		return s.incidents.ResolveManual(r.Context(), id, caller(r).User, v, time.Now())
 	}))
 	mux.HandleFunc("GET /api/v1/incidents/{id}/timeline", s.viewer(s.handleTimeline))
+	// Response numbers over the last ?days (default 30, at most 30: the
+	// incidents are kept that long).
+	mux.HandleFunc("GET /api/v1/incidents/stats", s.viewer(func(w http.ResponseWriter, r *http.Request) {
+		days := 30
+		if v := r.URL.Query().Get("days"); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > 30 {
+				http.Error(w, "days is 1 to 30", http.StatusBadRequest)
+				return
+			}
+			days = n
+		}
+		st, err := s.incidents.StatsSince(r.Context(), time.Now().AddDate(0, 0, -days))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, st)
+	}))
 
 	// The acknowledge link: GET shows a page with a button (chat apps
 	// fetch links to preview them, and a fetch must change nothing), POST
