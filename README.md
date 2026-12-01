@@ -95,8 +95,10 @@ large fleets. Expect rough edges, and please say what you find.
 - **Response numbers** on Home: incidents by severity and service, time to
   take one on and to end it (median and 90%), over 30 days.
 - **Status page** at `/status`, internal or public: components whose state
-  comes from your alerts, notices you write, maintenance, 90 days of
-  history.
+  comes from your alerts (several kinds of alert per component, grouped
+  under headings), notices you write, maintenance, 90 days of history;
+  internal components only for signed-in users, so a public page shows
+  the services and not what is behind them. [Status page](docs/alerts.md#status-page)
 - **Maintenance windows**: planned work, once or weekly, silences the alerts
   it covers and tells their contacts once. **Ignore** keeps alerts that are
   wrong on purpose quiet until you stop it.

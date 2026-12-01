@@ -616,6 +616,40 @@ Then tell the person:
   configured, hosts you could not reach);
 - how to remove it (below).
 
+## A status page
+
+Optional; ask whether the person wants one and whether it is public.
+Components are what the person's users would name ("Checkout", "Mobile
+app API"), each following the alerts about it, written as YAML and applied
+with `PUT /api/v1/status/config` (admins; keep the file in their
+repository):
+
+```yaml
+title: Shop status
+public: false             # true only when the person says so
+components:
+  - name: checkout
+    group: Shop
+    title: Checkout
+    match_any:            # each set: one kind of alert about this service
+      - ['alertname=HaproxyBackendDown', 'proxy=checkout_backend']
+      - ['container=~checkout-api|checkout-worker']
+      - ['alertname=ProbeFailing', 'probe=checkout']
+  - name: database
+    group: Shared
+    title: Database
+    internal: true        # signed-in users only
+    match_any:
+      - ['container=postgres']
+```
+
+For a public page: customer-facing components only; mark everything that
+reveals how it is built (SSH access, secret stores, proxies, the server
+itself, the monitoring) `internal: true`; no descriptions that name
+software or versions. Check with `GET /api/v1/status` signed in (all
+components) and, when public, without signing in (internal ones absent).
+[Status page](alerts.md#status-page)
+
 ## When something fails
 
 | What you see | Cause | What to do |
