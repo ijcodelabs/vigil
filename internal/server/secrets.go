@@ -41,6 +41,7 @@ type secretUse struct {
 
 var secretUses = []secretUse{
 	{"ai_api_key", "AI provider key", "Explain on the Home page and in Explore"},
+	{"smtp_password", "SMTP password", "Email from vigil (Settings > Email)"},
 }
 
 type vault struct {
@@ -396,24 +397,29 @@ func (s *Server) handleUseSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if err := s.chooseSecret(name, ref); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	s.log.Info("secret chosen", "use", name, "path", ref.Path, "field", ref.Field, "by", caller(r).User)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// chooseSecret saves where one use's value comes from.
+func (s *Server) chooseSecret(name string, ref secrets.Ref) error {
 	s.vault.mu.Lock()
+	defer s.vault.mu.Unlock()
 	refs := map[string]secrets.Ref{}
 	for k, v := range s.vault.refs {
 		refs[k] = v
 	}
 	refs[name] = ref
 	raw, _ := json.Marshal(refs)
-	err := s.store.SetSetting(settingRefs, string(raw))
-	if err == nil {
-		s.vault.refs = refs
+	if err := s.store.SetSetting(settingRefs, string(raw)); err != nil {
+		return err
 	}
-	s.vault.mu.Unlock()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	s.log.Info("secret chosen", "use", name, "path", ref.Path, "field", ref.Field, "by", caller(r).User)
-	w.WriteHeader(http.StatusNoContent)
+	s.vault.refs = refs
+	return nil
 }
 
 // handleUseTest reads the value fresh and, for the AI key, asks the
@@ -441,4 +447,26 @@ func (s *Server) handleUseTest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, res)
+}
+
+// forgetSecret drops where one use's value comes from (the value itself
+// stays in the store).
+func (s *Server) forgetSecret(name string) error {
+	s.vault.mu.Lock()
+	defer s.vault.mu.Unlock()
+	if _, ok := s.vault.refs[name]; !ok {
+		return nil
+	}
+	refs := map[string]secrets.Ref{}
+	for k, v := range s.vault.refs {
+		if k != name {
+			refs[k] = v
+		}
+	}
+	raw, _ := json.Marshal(refs)
+	if err := s.store.SetSetting(settingRefs, string(raw)); err != nil {
+		return err
+	}
+	s.vault.refs = refs
+	return nil
 }

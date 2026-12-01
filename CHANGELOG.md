@@ -16,6 +16,10 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Email from vigil.** A new Email page (admins) names the SMTP relay
+  vigil sends its own mail through, with a test message. The relay's
+  password is kept in your OpenBao or Vault: typed on the page, vigil
+  writes it there, or it points at a secret already there.
 - **Working an incident.** Declare one by hand (Home), name who leads it,
   change its severity, add updates, resolve a declared one; a timeline that
   merges its history with vigil's configuration changes. Every alert gets

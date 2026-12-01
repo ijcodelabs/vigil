@@ -8,6 +8,7 @@ import { Services } from './services.js';
 import { Sessions } from './sessions.js';
 import { Home } from './home.js';
 import { Secrets } from './secrets.js';
+import { Email } from './email.js';
 import { SLOs } from './slos.js';
 
 const pages = [
@@ -22,6 +23,7 @@ const pages = [
   ['fleet', 'Fleet', Fleet],
   ['users', 'Users', Users, 'admin'],
   ['secrets', 'Secrets', Secrets, 'admin'],
+  ['email', 'Email', Email, 'admin'],
 ];
 
 // Sidebar icons. Plain inline SVG, one per page plus the footer actions, so
@@ -40,6 +42,7 @@ const icon = {
   fleet: html`<svg ...${S}><rect x="3.5" y="4" width="17" height="7" rx="1.5"/><rect x="3.5" y="13" width="17" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>`,
   users: html`<svg ...${S}><circle cx="12" cy="8" r="3.5"/><path d="M5.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/></svg>`,
   secrets: html`<svg ...${S}><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>`,
+  email: html`<svg ...${S}><rect x="3.5" y="5.5" width="17" height="13" rx="1.5"/><path d="m4 7 8 6 8-6"/></svg>`,
   docs: html`<svg ...${S}><path d="M6 4h9a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H6z"/><path d="M6 4v14"/></svg>`,
   key: html`<svg ...${S}><circle cx="8.5" cy="8.5" r="3.8"/><path d="m11.2 11.2 7 7"/><path d="m15.5 15.5 2 2M17.5 13.5 19.5 15.5"/></svg>`,
   theme: html`<svg ...${S}><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17Z" fill="currentColor" stroke="none"/></svg>`,

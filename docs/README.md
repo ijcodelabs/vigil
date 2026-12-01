@@ -46,6 +46,7 @@ events and dashboards. It is a few static Go binaries: the **agent**
 | watch Portun and Portun Jump, and SSH logins that bypass them | [Portun and Portun Jump](portun.md) |
 | see at a glance what needs attention | [Home](home.md) |
 | keep the AI key in your OpenBao or Vault | [Secrets](secrets.md) |
+| send email from vigil (SMTP), its password in your OpenBao | [Email](email.md) |
 | be told when something is wrong | [Alerts](alerts.md) |
 | set and track objectives: availability, latency, error budgets | [Service level objectives](slo.md) |
 | see what processes do, and catch intrusions | [Runtime events](security.md) |
