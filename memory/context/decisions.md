@@ -146,6 +146,11 @@ every PR and fails only on a vulnerability in code vigil calls (a module
 vulnerability in code never called is not a reason to block a PR, and
 often has no fix). The vendored UI files are the unchanged npm files,
 listed with checksums in `internal/ui/VENDOR.md` and held there by a test.
+Since 2026-12-01 Dependabot waits until a version has been out for 14
+days (30 for a major) before proposing it (`cooldown`): the recent
+supply-chain attacks were packages taken over and published, then found and
+pulled within days, so the fresh release is the risky one. Security updates
+are not held back.
 
 **Long retention for metrics is a second VictoriaMetrics of hourly
 rollups, not the Parquet archive (2026-11-04).** A VictoriaMetrics instance
