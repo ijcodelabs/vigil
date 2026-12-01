@@ -1910,11 +1910,27 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Asked for HAProxy backends on a home host that are off on purpose,
   which the owner silenced by hand every week.
 
+## Email from vigil (built 2026-12-01)
+
+- `internal/mail`: plain-text mail through an SMTP relay (STARTTLS, TLS or
+  none; PLAIN login, which net/smtp only sends encrypted or to localhost),
+  CRLF and header injection refused, a deadline on the whole conversation.
+- Email page (admins): relay, from, login, EHLO name; settings in the
+  `smtp` setting. The password is the secret use `smtp_password`: typed on
+  the page, vigil writes it into the store (`OpenBao.Put`, its first
+  caller; default `smtp` / `password`), or an existing secret is chosen.
+  Every save asks for the person's password, since a changed host would
+  otherwise receive the stored login. `Server.SendMail` is what status
+  page subscriptions and on-call pages will call.
+- Checked with a dev Vault and a fake relay: the value lands in Vault,
+  only the reference in the database, the relay gets the login.
+
 ## Next
 
 - Incidents: items 1-7 built (2026-11-29); trial, the owner's test and PRs
-  next. Status page email subscriptions wait for an SMTP account; on-call
-  (and "escalate" in the acknowledge link) later.
+  next. Email can be sent (2026-12-01), so status page email
+  subscriptions can be built on it; on-call (and "escalate" in the
+  acknowledge link) next.
 - Foundations, build order in `direction.md`: step 1 on paper (data
   classes, tenant model, envelope, retention, integrity claims), reviewed
   by a second model; step 3 (CI budgets) can run beside it; step 4 (mTLS,

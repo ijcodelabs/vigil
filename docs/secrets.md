@@ -2,8 +2,9 @@
 
 vigil can read the secrets it needs from an **OpenBao** or **Vault** you
 already run (both speak the same API). So far that is the AI provider's key
-for [explanations](home.md#ai-explanations); the tokens of alert receivers
-are to follow.
+for [explanations](home.md#ai-explanations) and the
+[SMTP relay's password](email.md); the tokens of alert receivers are to
+follow.
 
 vigil logs in with an AppRole (or a token) of its own and reads one KV
 mount. Everything is set up in the interface, under **Secrets** (admins).
@@ -57,8 +58,10 @@ Notes:
   and logs in again when the token reaches its maximum age.
 - The `list` capability is optional: with it, the page offers the secrets
   under the mount to pick from; without it, you type the path.
-- With `create` and `update` on `vigil/data/*` the policy would also let
-  vigil write. vigil does not write yet; reading is all it needs.
+- vigil writes only when you type the SMTP password on the **Email** page;
+  for that it needs `create` and `update` on that one secret
+  ([Email](email.md#the-password-lives-in-your-secret-store)). Reading is
+  all it needs otherwise.
 - With a token instead of an AppRole, give vigil a renewable one (a
   periodic token is best). A token that cannot be renewed raises the alert
   `SecretStoreLoginExpiring` three days before it expires.
@@ -113,7 +116,8 @@ ai:
 
 ## Not yet
 
-- Setting a value from vigil, and other stores than OpenBao and Vault.
+- Setting values from vigil other than the SMTP password, and other stores
+  than OpenBao and Vault.
 - The receivers' tokens (Telegram, mail, Slack) from the store. They stay
   in files: alerts must go out even when a store is sealed, and a value
   read before a restart is not kept across it.

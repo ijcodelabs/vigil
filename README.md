@@ -165,11 +165,14 @@ large fleets. Expect rough edges, and please say what you find.
 ### Looking at it
 
 - **Web interface**: Home, Dashboards, Explore (with saved queries),
-  Services, Sessions, Alerts, Captures, Fleet, Users, Secrets; admin and
+  Services, Sessions, Alerts, Captures, Fleet, Users, Secrets, Email; admin and
   viewer accounts.
 - **Secrets from your OpenBao or Vault**: vigil logs in with an AppRole of
   its own and reads the AI key from a KV mount, set up in the interface.
   [Secrets](docs/secrets.md)
+- **Email from vigil** through your SMTP relay, its password kept in
+  OpenBao or Vault (typed on the page, vigil writes it there).
+  [Email](docs/email.md)
 - **Context and Explain on a log line** in Explore: how often lines like
   it come, the lines around it, what happened on the host then, and, with
   a language model set up, what it means. [Explore](docs/explore.md#a-lines-context)
@@ -193,6 +196,7 @@ pages under `/docs/` (the **Docs** link in the interface).
 | [Sending from your own software](docs/agent-protocol.md) | enrol, metrics, logs, TLS for programs other than vigil-agent |
 | [Home](docs/home.md) | incidents, forecasts, AI explanations |
 | [Secrets](docs/secrets.md) | the AI key from your OpenBao or Vault |
+| [Email](docs/email.md) | the SMTP relay vigil sends its own mail through |
 | [Explore](docs/explore.md) | PromQL and LogsQL with examples, saved queries |
 | [Dashboards](docs/dashboards.md) | panels, variables, editing |
 | [Services and traces](docs/apm.md) | OpenTelemetry as the APM |

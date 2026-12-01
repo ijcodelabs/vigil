@@ -272,8 +272,12 @@ Names that may hold a certificate from the server's authority (APM,
 | `PUT /api/v1/secrets/store` | the same plus `"password"` (yours, or the admin token): test and save. An empty credential keeps the saved one only for the same address and login |
 | `POST /api/v1/secrets/store/remove` | `{"password": "…"}` |
 | `GET /api/v1/secrets/store/list?prefix=` | secret names under the mount |
-| `PUT /api/v1/secrets/uses/{name}` | `{"path": "anthropic", "field": "api_key"}`; `name` is `ai_api_key` |
+| `PUT /api/v1/secrets/uses/{name}` | `{"path": "anthropic", "field": "api_key"}`; `name` is `ai_api_key` or `smtp_password` |
 | `POST /api/v1/secrets/uses/{name}/test` | read it again, and for the AI key ask the provider whether it accepts it |
+| `GET /api/v1/email` | the SMTP relay settings and where its password comes from, with whether it is there (never the value); admin only |
+| `PUT /api/v1/email` | `{"settings": {"host", "port", "security": "starttls\|tls\|none", "username", "from", "hello"}, "password_action": "keep\|write\|choose\|none", "value": "…", "ref": {"path", "field"}, "password": "…"}`: `write` puts `value` into the secret store at `ref` (default `smtp` / `password`), `choose` uses a secret already there; `password` is yours (or the admin token) |
+| `POST /api/v1/email/remove` | `{"password": "…"}`; the password stays in the store |
+| `POST /api/v1/email/test` | `{"to": "you@example.com"}`: send a test message; answers `{"ok": true}` or `{"ok": false, "error": "…"}` |
 
 ## What agents send
 
