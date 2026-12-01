@@ -1924,6 +1924,21 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
   page subscriptions and on-call pages will call.
 - Checked with a dev Vault and a fake relay: the value lands in Vault,
   only the reference in the database, the relay gets the login.
+## On-call, step 1: schedules (built 2026-12-01)
+
+- `internal/oncall`: schedules of layers (daily/weekly by calendar days in
+  the schedule's zone, so handoffs keep their local time across DST;
+  every N hours by the clock), `days` to limit a layer (weekend layers),
+  top layer wins, overrides on top (the newest wins). Shifts are worked
+  out on demand, never stored.
+- Server: tables `oncall_schedules` (doc JSON) and `oncall_overrides`
+  (ended over 90 days ago pruned on insert); a copy in memory for the
+  alert path; annotation `oncall` from `alertAnnotations`. Admins edit
+  schedules and override anyone; viewers take over for themselves.
+- UI: Alerts → On-call (now, next, 14 days, overrides, layer editor).
+- Next (step 2): contact methods per user (email through the Email
+  settings, Telegram) and paging the person on call; step 3: escalation
+  with the acknowledge link's "escalate".
 
 ## Next
 

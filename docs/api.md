@@ -174,6 +174,11 @@ in the `Authorization: Bearer` header and is accepted on
 | `GET /api/v1/maintenance` | every window (one-off windows that ended over a week ago left out): `name`, `title`, `matchers`, `start` and `end` or `weekly` (`days`, `at`, `duration`, `tz`), `active`, `active_until`, `next`, `next_end` |
 | `PUT /api/v1/maintenance/{name}` | create or replace one; admin only. JSON as above; applied at once (a window covering now silences now). 400 with the reason if it does not check out |
 | `DELETE /api/v1/maintenance/{name}` | remove one and end its silence; admin only |
+| `GET /api/v1/oncall` | `schedules` (each: `name`, `title`, `tz`, `matchers`, `layers`, `now` and `next` (`user`, `start`, `end`, `layer`), `shifts` for the next 14 days, `overrides`), `users` (who can be on call), `me` |
+| `PUT /api/v1/oncall/{name}` | create or replace a schedule; admin only. `{"title", "tz": "Europe/Zagreb", "matchers": ["team=shop"], "layers": [{"name", "users": ["ana", "ben"], "rotation": "daily\|weekly\|hours", "hours", "start": "2026-12-07", "handoff": "09:00", "days": ["sat", "sun"]}]}`; layers bottom first |
+| `DELETE /api/v1/oncall/{name}` | remove a schedule and its overrides; admin only |
+| `POST /api/v1/oncall/{name}/overrides` | `{"user", "start", "end", "note"}`: put someone on call for a while (at most 31 days); without `user`, yourself. Only admins name someone else |
+| `DELETE /api/v1/oncall/{name}/overrides/{id}` | remove an override: admins, or the person it names or who made it |
 
 ## Status page
 

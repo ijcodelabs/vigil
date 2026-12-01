@@ -76,7 +76,8 @@ committed and opened as a PR on their word.
    2026-12-01); not built yet.
 4. **People on incidents**, built 2026-11-29: declare, owner, severity,
    updates, resolve (declared ones), a timeline with vigil's config changes;
-   `ack_url` on every alert (signed, 7 days). Escalate waits for on-call.
+   `ack_url` on every alert (signed, 7 days). Escalate waits for on-call
+   paging (on-call schedules built 2026-12-01).
 5. **Postmortem draft**, built 2026-11-29: from the facts and timeline, in
    the owner's template, by hand or AI; edit, Markdown download.
 6. **Service owner fields**, built 2026-11-29: owner, runbook, channel per
