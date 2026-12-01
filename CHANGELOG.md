@@ -24,8 +24,13 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
   (daily, weekly or every N hours at a local handoff time, layers, days),
   overrides (anyone can take a shift over for themselves), who is on call
   now and for the next 14 days. Alerts a schedule covers carry the
-  annotation `oncall` with that person's name. Paging and escalation
-  come next.
+  annotation `oncall` with that person's name.
+- **On-call paging.** A schedule can page the person on call (critical,
+  or warning and up) by email and Telegram when a covered alert starts,
+  once per alert; each person sets how they are reached and sends
+  themselves a test page; Recent pages shows how each page went. The
+  Telegram bot token comes from the secret store; `telegram_api` in the
+  server config names a Bot API server of your own.
 - **Working an incident.** Declare one by hand (Home), name who leads it,
   change its severity, add updates, resolve a declared one; a timeline that
   merges its history with vigil's configuration changes. Every alert gets

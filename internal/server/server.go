@@ -80,21 +80,23 @@ type Server struct {
 	// serviceInfo is the service owner fields, for the alert path.
 	serviceInfo atomic.Pointer[map[string]ServiceInfo]
 	// oncall is the on-call schedules, for the alert path (oncall.go).
-	oncall  atomic.Pointer[oncallState]
-	live    liveSessions // AI coding sessions now (agentsessions.go)
-	rules   *rules.Manager
-	runCtx  context.Context // lifetime of the rule loops
-	logins  loginLimiter
-	started time.Time
-	proxies []*net.IPNet // trusted_proxies, parsed
-	limiter ingestLimiter
-	series  seriesLimiter
-	slots   chan struct{} // nil: no bound on batches in flight
-	busy    atomic.Uint64
-	tokenMu sync.Mutex
-	tokens  map[string]string // token hash -> agent id
-	touchMu sync.Mutex
-	touched map[string]touchState
+	oncall atomic.Pointer[oncallState]
+	// telegramAPI is where pages to Telegram go; empty: api.telegram.org.
+	telegramAPI string
+	live        liveSessions // AI coding sessions now (agentsessions.go)
+	rules       *rules.Manager
+	runCtx      context.Context // lifetime of the rule loops
+	logins      loginLimiter
+	started     time.Time
+	proxies     []*net.IPNet // trusted_proxies, parsed
+	limiter     ingestLimiter
+	series      seriesLimiter
+	slots       chan struct{} // nil: no bound on batches in flight
+	busy        atomic.Uint64
+	tokenMu     sync.Mutex
+	tokens      map[string]string // token hash -> agent id
+	touchMu     sync.Mutex
+	touched     map[string]touchState
 	// rolloutMu keeps a profile save, a rollout action and the periodic
 	// step from interleaving: each leaves profiles and rollouts consistent.
 	rolloutMu sync.Mutex
@@ -175,6 +177,9 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	}
 	if err == nil {
 		err = initOncall(st.db)
+	}
+	if err == nil {
+		err = initPaging(st.db)
 	}
 	if err != nil {
 		st.Close()
@@ -322,6 +327,7 @@ func (s *Server) Handler() http.Handler {
 	s.checkinRoutes(mux)
 	s.maintenanceRoutes(mux)
 	s.oncallRoutes(mux)
+	s.pagingRoutes(mux)
 	s.statusRoutes(mux)
 	s.incidentWorkRoutes(mux)
 	s.postmortemRoutes(mux)
@@ -470,6 +476,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.checkinLoop(ctx)
 	go s.maintenanceLoop(ctx)
 	go s.statusLoop(ctx)
+	go s.pagingLoop(ctx)
 	go s.checkLoop(ctx)
 	go s.liveSessionLoop(ctx)
 	go func() { // rollouts move on by themselves

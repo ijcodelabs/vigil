@@ -42,6 +42,7 @@ type secretUse struct {
 var secretUses = []secretUse{
 	{"ai_api_key", "AI provider key", "Explain on the Home page and in Explore"},
 	{"smtp_password", "SMTP password", "Email from vigil (Settings > Email)"},
+	{"telegram_bot_token", "Telegram bot token", "On-call pages to Telegram (Alerts > On-call)"},
 }
 
 type vault struct {

@@ -627,9 +627,34 @@ the person on call when the alert was sent (`ana`, or `ana (ops), ben
 text: '{{ range .Alerts }}{{ .Annotations.summary }}{{ with .Annotations.oncall }} · on call: {{ . }}{{ end }}{{ end }}'
 ```
 
-Not yet: paging the person on call (by email, Telegram or a call) and
-escalating to the next one when nobody acknowledges. Those build on the
-schedules.
+### Paging the person on call
+
+**Page the person on call** on a schedule (for critical alerts, or for
+warnings and critical alerts) sends whoever is on call a message when an
+alert the schedule covers starts firing: once per alert, with its summary
+and its "I'm on it" link. Alerts that start together go out as one
+message. Alerts already firing when paging is switched on, silenced ones
+and those below the chosen severity do not page.
+
+How each person is reached, at the top of **Alerts → On-call** (everyone
+sets their own; admins anyone's), with **Send me a test page**:
+
+- **Email**, through the [Email settings](email.md).
+- **Telegram**: a chat id. Create a bot with @BotFather, put its token in
+  the secret store and choose it under **Secrets** as *Telegram bot
+  token*; each person writes to the bot once and reads their chat id from
+  `https://api.telegram.org/bot<token>/getUpdates`. A server that cannot
+  reach Telegram can use a Bot API server of its own: `telegram_api` in
+  the server config.
+
+**Recent pages** lists each page: the alert, who was paged and how each
+way went. A page that got through nowhere is tried again at every look
+(each 30 seconds) for ten minutes after the alert started; "nobody on call"
+and "no contact method" are recorded and shown, so a gap in the schedule
+is seen.
+
+Not yet: escalating to the next person when nobody acknowledges, and
+calls or SMS.
 
 ## Check-ins: jobs that report when they finish
 

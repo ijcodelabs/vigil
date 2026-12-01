@@ -3,8 +3,9 @@
 vigil can read the secrets it needs from an **OpenBao** or **Vault** you
 already run (both speak the same API). So far that is the AI provider's key
 for [explanations](home.md#ai-explanations) and the
-[SMTP relay's password](email.md); the tokens of alert receivers are to
-follow.
+[SMTP relay's password](email.md), and the Telegram bot token for
+[on-call pages](alerts.md#paging-the-person-on-call); the tokens of alert
+receivers are to follow.
 
 vigil logs in with an AppRole (or a token) of its own and reads one KV
 mount. Everything is set up in the interface, under **Secrets** (admins).
