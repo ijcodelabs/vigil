@@ -44,6 +44,8 @@ export function Oncall({ admin }) {
           <h3 style="margin: 0">${sc.title}</h3>
           <span class="muted">${sc.matchers?.length ? sc.matchers.map(m => html`<span class="chip">${m}</span>`) : 'all alerts'}</span>
           ${sc.page ? html`<${Badge} kind="info">pages on ${sc.page === 'critical' ? 'critical' : 'warning and critical'}<//>` : html`<span class="muted" style="font-size: 12.5px">no paging</span>`}
+          ${sc.escalation && html`<span class="muted" style="font-size: 12.5px">escalates after ${sc.escalation.after} min to
+            ${[...(sc.escalation.users || []), ...(sc.escalation.schedule ? [`on call on ${sc.escalation.schedule}`] : [])].join(', ')}${sc.escalation.repeat ? `, ${sc.escalation.repeat}× more` : ''}</span>`}
           <span class="spacer"></span>
           <button class="small" onClick=${() => setOverriding(sc)}>${admin ? 'Override…' : 'Take over…'}</button>
           ${admin && html`<button class="small" onClick=${() => setEditing(sc)}>Edit</button>
@@ -75,27 +77,30 @@ export function Oncall({ admin }) {
           </div>`)}</div>`}
       </div>`)}
     ${data && html`<${RecentPages} />`}
-    ${editing && html`<${ScheduleForm} schedule=${editing} users=${data?.users || []} onClose=${() => { setEditing(null); reload(); }} />`}
+    ${editing && html`<${ScheduleForm} schedule=${editing} users=${data?.users || []} schedules=${schedules} onClose=${() => { setEditing(null); reload(); }} />`}
     ${overriding && html`<${OverrideForm} schedule=${overriding} admin=${admin} me=${data?.me} users=${data?.users || []}
       onClose=${() => { setOverriding(null); reload(); }} />`}`;
 }
 
 const blankLayer = () => ({ name: '', users: [], rotation: 'weekly', hours: 12, start: today(), handoff: '09:00', days: [] });
 
-function ScheduleForm({ schedule: sc, users, onClose }) {
+function ScheduleForm({ schedule: sc, users, schedules, onClose }) {
+  const others = (schedules || []).map(x => x.name).filter(n => n !== sc.name);
   const isNew = !sc.name;
   const [name, setName] = useState(sc.name || '');
   const [title, setTitle] = useState(sc.title || '');
   const [tz, setTz] = useState(sc.tz || Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [matchers, setMatchers] = useState((sc.matchers || []).join('\n'));
   const [page, setPage] = useState(sc.page || '');
+  const [esc, setEsc] = useState(sc.escalation ? { users: [], schedule: '', repeat: 0, ...sc.escalation } : null);
   const [layers, setLayers] = useState(sc.layers?.length ? sc.layers.map(l => ({ ...blankLayer(), ...l, days: l.days || [] })) : [blankLayer()]);
   const [error, setError] = useState(null);
   const setLayer = (i, k, v) => setLayers(ls => ls.map((l, j) => j === i ? { ...l, [k]: v } : l));
   const toggle = (list, v) => list.includes(v) ? list.filter(x => x !== v) : [...list, v];
   const submit = async e => {
     e.preventDefault(); setError(null);
-    const body = { title: title.trim(), tz: tz.trim(), page, matchers: matchers.split('\n').map(l => l.trim()).filter(Boolean),
+    const escalation = page && esc ? { ...esc, after: Number(esc.after) || 15, repeat: Number(esc.repeat) || 0 } : undefined;
+    const body = { title: title.trim(), tz: tz.trim(), page, escalation, matchers: matchers.split('\n').map(l => l.trim()).filter(Boolean),
       layers: layers.map(l => ({ ...l, hours: Number(l.hours) || 0 })) };
     try { await api(`/api/v1/oncall/${encodeURIComponent(name.trim())}`, { method: 'PUT', body }); onClose(); }
     catch (err) { setError(err.message); }
@@ -115,6 +120,25 @@ function ScheduleForm({ schedule: sc, users, onClose }) {
         <option value="critical">for critical alerts</option>
         <option value="warning">for warnings and critical alerts</option></select>
       <div class="muted" style="font-size: 12.5px">Once per alert, by email and Telegram as each person set them; alerts already firing when you switch it on do not page.</div></div>
+    ${page && html`<div class="field"><label style="margin: 0"><input type="checkbox" checked=${!!esc}
+        onChange=${e => setEsc(e.target.checked ? { after: 15, users: [], schedule: '', repeat: 0 } : null)} /> Escalate when nobody says “I'm on it”</label>
+      ${esc && html`<div class="panel" style="margin: 6px 0 0; padding: 10px 12px">
+        <div class="row" style="gap: 12px; align-items: flex-end; flex-wrap: wrap">
+          <div class="field" style="margin: 0"><label>After (minutes)</label>
+            <input type="number" min="1" max="1440" style="width: 90px" value=${esc.after} onInput=${e => setEsc({ ...esc, after: e.target.value })} /></div>
+          <div class="field" style="margin: 0"><label>And again</label>
+            <select value=${esc.repeat} onChange=${e => setEsc({ ...esc, repeat: Number(e.target.value) })}>
+              ${[0, 1, 2, 3, 4, 5].map(n => html`<option value=${n}>${n === 0 ? 'no' : `${n}× more`}</option>`)}</select></div>
+          <div class="field" style="margin: 0"><label>Whoever is on call on</label>
+            <select value=${esc.schedule} onChange=${e => setEsc({ ...esc, schedule: e.target.value })}>
+              <option value="">no schedule</option>
+              ${others.map(n => html`<option value=${n}>${n}</option>`)}</select></div>
+        </div>
+        <div class="field" style="margin: 8px 0 0"><label>And these people</label>
+          <div class="row" style="flex-wrap: wrap">${users.map(u => html`<label style="margin: 0">
+            <input type="checkbox" checked=${esc.users.includes(u)} onChange=${() => setEsc({ ...esc, users: toggle(esc.users, u) })} /> ${u}</label>`)}</div></div>
+        <div class="muted" style="font-size: 12.5px; margin-top: 6px">The acknowledge link also gets an Escalate button that pages them at once.</div>
+      </div>`}</div>`}
     ${users.length === 0 && html`<div class="error">This server has no user accounts yet: add them on the Users page first.</div>`}
     ${layers.map((l, i) => html`<div class="panel" style="margin: 0 0 10px; padding: 10px 12px">
       <div class="row"><strong>${i === layers.length - 1 && layers.length > 1 ? 'Top layer' : `Layer ${i + 1}`}</strong>

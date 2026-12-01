@@ -653,8 +653,25 @@ way went. A page that got through nowhere is tried again at every look
 and "no contact method" are recorded and shown, so a gap in the schedule
 is seen.
 
-Not yet: escalating to the next person when nobody acknowledges, and
-calls or SMS.
+### Escalation
+
+**Escalate when nobody says "I'm on it"** on a paging schedule: if the
+page is not acknowledged within **after** minutes (the incident's "I'm on
+it", from the link in the page or on Home), vigil pages the people you
+name and whoever is on call on another schedule (a backup rotation).
+**And again** repeats that every *after* minutes, up to five times, while
+the alert fires and nobody has acknowledged. Each escalation is in
+**Recent pages** and noted on the incident.
+
+The acknowledge page gets an **Escalate** button next to **I'm on it**:
+whoever is paged and needs help pages the next level at once, whether or
+not the incident is acknowledged.
+
+Pages and escalations also carry the acknowledge link for alerts posted
+straight to the Alertmanager API (those do not get the `ack_url`
+annotation otherwise).
+
+Not yet: calls or SMS.
 
 ## Check-ins: jobs that report when they finish
 

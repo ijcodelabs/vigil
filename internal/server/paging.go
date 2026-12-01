@@ -221,6 +221,24 @@ func (s *Server) pageOnce(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	// One look at a time: the loop and an Escalate click must not both
+	// send the same page.
+	s.pageMu.Lock()
+	defer s.pageMu.Unlock()
+	// Alerts posted to the Alertmanager API (not from a rule) were never
+	// annotated by the server: add the acknowledge link and the on-call
+	// name for the page.
+	for i := range alerts {
+		for k, v := range s.alertAnnotations(alerts[i].Labels) {
+			if alerts[i].Annotations[k] == "" {
+				if alerts[i].Annotations == nil {
+					alerts[i].Annotations = map[string]string{}
+				}
+				alerts[i].Annotations[k] = v
+			}
+		}
+	}
+	defer s.escalateOnce(ctx, st, alerts, now)
 	byUser := map[string][]pending{}
 	var order []string
 	for _, a := range alerts {

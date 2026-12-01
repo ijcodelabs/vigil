@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -253,8 +254,8 @@ input{font:inherit;padding:8px;border:1px solid #cfd5dc;border-radius:6px;width:
 {{else}}<h1>{{.Title}}</h1><p class="muted">{{.Resource}} · {{.State}}{{if .AckBy}} · {{.AckBy}} is on it{{end}}</p>
 <form method="post"><label>Your name<input name="name" maxlength="60" required autocomplete="name"></label>
 <label>Note (optional)<input name="comment" maxlength="300"></label>
-<button>I'm on it</button></form>
-<p class="muted">This marks the incident as acknowledged in vigil, so others know someone has it.</p>{{end}}
+<button>I'm on it</button>{{if .Escalate}} <button name="action" value="escalate" style="background:#b42318">Escalate</button>{{end}}</form>
+<p class="muted">This marks the incident as acknowledged in vigil, so others know someone has it.{{if .Escalate}} Escalate pages the next people on call now.{{end}}</p>{{end}}
 </body></html>`))
 
 // handleAckLink serves the acknowledge page (GET) and acknowledges (POST).
@@ -282,6 +283,7 @@ func (s *Server) handleAckLink(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet {
 		page["Title"], page["Resource"], page["State"], page["AckBy"] = in.Title, in.Resource, in.State, in.AckBy
+		page["Escalate"] = s.escalatable(r.Context(), claim.Key)
 		ackPage.Execute(w, page)
 		return
 	}
@@ -298,6 +300,35 @@ func (s *Server) handleAckLink(w http.ResponseWriter, r *http.Request) {
 		comment = comment[:300]
 	}
 	by := name + " (via link from " + s.clientAddr(r) + ")"
+	if r.PostFormValue("action") == "escalate" {
+		if !s.escalatable(r.Context(), claim.Key) {
+			w.WriteHeader(http.StatusConflict)
+			page["Error"] = "No on-call schedule escalates this alert (or it is no longer firing)."
+			ackPage.Execute(w, page)
+			return
+		}
+		now := time.Now()
+		if err := s.store.RequestEscalation(claim.Key, name, now); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			page["Error"] = err.Error()
+			ackPage.Execute(w, page)
+			return
+		}
+		note := "asked to escalate"
+		if comment != "" {
+			note += ": " + comment
+		}
+		s.incidents.Note(r.Context(), in.ID, note, by, now)
+		s.log.Info("escalation asked", "incident", in.ID, "by", by)
+		go func() {
+			if err := s.pageOnce(context.Background(), time.Now()); err != nil {
+				s.log.Warn("escalating failed", "err", err)
+			}
+		}()
+		page["Done"], page["Message"] = true, "The next people on call for “"+in.Title+"” are being paged now."
+		ackPage.Execute(w, page)
+		return
+	}
 	if err := s.incidents.Acknowledge(r.Context(), in.ID, by, comment, time.Now()); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		page["Error"] = err.Error()

@@ -31,6 +31,10 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
   themselves a test page; Recent pages shows how each page went. The
   Telegram bot token comes from the secret store; `telegram_api` in the
   server config names a Bot API server of your own.
+- **On-call escalation.** When a page is not acknowledged within N
+  minutes, vigil pages the people a schedule names and whoever is on
+  call on a backup schedule, repeating up to five times; the acknowledge
+  page has an Escalate button that pages them at once.
 - **Working an incident.** Declare one by hand (Home), name who leads it,
   change its severity, add updates, resolve a declared one; a timeline that
   merges its history with vigil's configuration changes. Every alert gets

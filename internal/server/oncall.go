@@ -246,6 +246,10 @@ func (s *Server) oncallRoutes(mux *http.ServeMux) {
 				return
 			}
 		}
+		if e := sc.Escalation; e != nil && e.Schedule != "" && !s.oncallExists(e.Schedule) {
+			http.Error(w, "escalation: there is no schedule "+e.Schedule, http.StatusBadRequest)
+			return
+		}
 		// Paging counts from when it was switched on, so turning it on does
 		// not page for everything already firing.
 		sc.PageSince = nil

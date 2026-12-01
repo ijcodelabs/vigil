@@ -36,6 +36,18 @@ type Schedule struct {
 	// before it do not page, so turning it on does not page for
 	// everything already firing. Set by the server.
 	PageSince *time.Time `json:"page_since,omitempty"`
+	// Escalation pages more people when nobody acknowledges a page.
+	Escalation *Escalation `json:"escalation,omitempty"`
+}
+
+// Escalation: when a page is not acknowledged within After minutes, page
+// Users and whoever is on call on Schedule; Repeat times more, every
+// After minutes, while it stays unacknowledged.
+type Escalation struct {
+	After    int      `json:"after"` // minutes
+	Users    []string `json:"users,omitempty"`
+	Schedule string   `json:"schedule,omitempty"`
+	Repeat   int      `json:"repeat,omitempty"`
 }
 
 var severities = []string{"info", "warning", "critical"}
@@ -102,6 +114,33 @@ func (s *Schedule) Check(known func(string) bool) error {
 	}
 	if s.Page != "" && s.Page != "warning" && s.Page != "critical" {
 		return errors.New("page is warning, critical or empty (no paging)")
+	}
+	if e := s.Escalation; e != nil {
+		if s.Page == "" {
+			return errors.New("escalation needs paging: set page first")
+		}
+		if e.After == 0 {
+			e.After = 15
+		}
+		if e.After < 1 || e.After > 24*60 {
+			return errors.New("escalation: after is 1 to 1440 minutes")
+		}
+		if e.Repeat < 0 || e.Repeat > 5 {
+			return errors.New("escalation: repeat is 0 to 5")
+		}
+		e.Schedule = strings.TrimSpace(e.Schedule)
+		if len(e.Users) == 0 && e.Schedule == "" {
+			return errors.New("escalation: name people, a schedule, or both")
+		}
+		if e.Schedule != "" && (!NameRe.MatchString(e.Schedule) || e.Schedule == s.Name) {
+			return errors.New("escalation: schedule names another schedule")
+		}
+		for j, u := range e.Users {
+			e.Users[j] = strings.TrimSpace(u)
+			if known != nil && !known(e.Users[j]) {
+				return fmt.Errorf("escalation: %q is not a user of this server", e.Users[j])
+			}
+		}
 	}
 	if len(s.Layers) == 0 {
 		return errors.New("a schedule needs at least one layer")
