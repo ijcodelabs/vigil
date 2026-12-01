@@ -35,6 +35,12 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
   minutes, vigil pages the people a schedule names and whoever is on
   call on a backup schedule, repeating up to five times; the acknowledge
   page has an Escalate button that pages them at once.
+- **Status page groups and `match_any`.** Components can be listed under a
+  `group` heading, and `match_any` names several matcher sets, so one
+  component follows its proxy backend, its containers and its probe at
+  once. `internal: true` shows a component only to signed-in users, so a
+  public page keeps the parts behind the services out of view; the page
+  is no longer listed by search engines.
 - **Working an incident.** Declare one by hand (Home), name who leads it,
   change its severity, add updates, resolve a declared one; a timeline that
   merges its history with vigil's configuration changes. Every alert gets

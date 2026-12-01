@@ -50,10 +50,41 @@ type StatusConfig struct {
 }
 
 type StatusComponent struct {
-	Name        string   `yaml:"name" json:"name"`
-	Title       string   `yaml:"title" json:"title"`
-	Description string   `yaml:"description,omitempty" json:"description,omitempty"`
-	Matchers    []string `yaml:"matchers" json:"-"` // which alerts are about it; never shown
+	Name        string `yaml:"name" json:"name"`
+	Title       string `yaml:"title" json:"title"`
+	Description string `yaml:"description,omitempty" json:"description,omitempty"`
+	Group       string `yaml:"group,omitempty" json:"group,omitempty"` // a heading the page lists it under
+	// Internal components are shown only to signed-in users: on a public
+	// page, the parts behind the services (a secret store, a proxy, the
+	// server itself) stay out of view, and so do their states.
+	Internal bool     `yaml:"internal,omitempty" json:"internal,omitempty"`
+	Matchers []string `yaml:"matchers,omitempty" json:"-"` // which alerts are about it; never shown
+	// MatchAny lists more matcher sets: an alert that matches all of any
+	// one set is about the component too. One service is usually seen
+	// through several kinds of alert (its proxy backend, its containers,
+	// its scrape target), which carry different labels.
+	MatchAny [][]string `yaml:"match_any,omitempty" json:"-"`
+}
+
+// componentMatcher says whether an alert's labels are about a component.
+func componentMatcher(c StatusComponent) func(map[string]string) bool {
+	var sets [][]*pb.Matcher
+	if len(c.Matchers) > 0 {
+		ms, _ := alerting.ParseMatchers(c.Matchers)
+		sets = append(sets, ms)
+	}
+	for _, m := range c.MatchAny {
+		ms, _ := alerting.ParseMatchers(m)
+		sets = append(sets, ms)
+	}
+	return func(l map[string]string) bool {
+		for _, ms := range sets {
+			if alerting.Matches(ms, l) {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 const statusConfigKey = "status_page"
@@ -71,7 +102,11 @@ components: []
 #    matchers: [service=shop-api]
 #  - name: website
 #    title: Website
-#    matchers: ['alertname=ProbeFailing', 'probe=shop-home']
+#    group: Shop            # components with the same group are listed under it
+#    internal: false        # true: only signed-in users see it (and its state)
+#    match_any:             # or: an alert matching all of any one set
+#      - ['alertname=ProbeFailing', 'probe=shop-home']
+#      - ['alertname=HaproxyBackendDown', 'proxy=shop_web']
 `
 
 func parseStatusConfig(doc string) (StatusConfig, error) {
@@ -96,8 +131,21 @@ func parseStatusConfig(doc string) (StatusConfig, error) {
 		if strings.TrimSpace(comp.Title) == "" {
 			return c, fmt.Errorf("component %s needs a title", comp.Name)
 		}
-		if _, err := alerting.ParseMatchers(comp.Matchers); err != nil {
-			return c, fmt.Errorf("component %s: %v", comp.Name, err)
+		if len(comp.Matchers) > 0 || len(comp.MatchAny) == 0 {
+			if _, err := alerting.ParseMatchers(comp.Matchers); err != nil {
+				return c, fmt.Errorf("component %s: %v", comp.Name, err)
+			}
+		}
+		for j, set := range comp.MatchAny {
+			if len(set) == 0 {
+				return c, fmt.Errorf("component %s: match_any[%d] is empty (it would match every alert)", comp.Name, j)
+			}
+			if _, err := alerting.ParseMatchers(set); err != nil {
+				return c, fmt.Errorf("component %s: match_any[%d]: %v", comp.Name, j, err)
+			}
+		}
+		if len(comp.Group) > 80 {
+			return c, fmt.Errorf("component %s: group is a short heading", comp.Name)
 		}
 	}
 	return c, nil
@@ -246,6 +294,8 @@ type ComponentStatus struct {
 	Name        string   `json:"name"`
 	Title       string   `json:"title"`
 	Description string   `json:"description,omitempty"`
+	Group       string   `json:"group,omitempty"`
+	Internal    bool     `json:"internal,omitempty"`
 	State       string   `json:"state"`
 	Days        []string `json:"days"` // the last 90 UTC days, oldest first: a state, or "" for no data
 }
@@ -270,10 +320,10 @@ func (s *Server) componentStates(ctx context.Context, cfg StatusConfig, now time
 	}
 	out := make([]ComponentStatus, 0, len(cfg.Components))
 	for _, c := range cfg.Components {
-		ms, _ := alerting.ParseMatchers(c.Matchers)
+		about := componentMatcher(c)
 		level := 0
 		for _, a := range alerts {
-			if !alerting.Matches(ms, a.Labels) {
+			if !about(a.Labels) {
 				continue
 			}
 			l := 2
@@ -289,7 +339,7 @@ func (s *Server) componentStates(ctx context.Context, cfg StatusConfig, now time
 			}
 			level = max(level, l)
 		}
-		out = append(out, ComponentStatus{Name: c.Name, Title: c.Title, Description: c.Description, State: componentStates[level]})
+		out = append(out, ComponentStatus{Name: c.Name, Title: c.Title, Description: c.Description, Group: c.Group, Internal: c.Internal, State: componentStates[level]})
 	}
 	return out, nil
 }
@@ -348,12 +398,18 @@ type PublicWindow struct {
 	End    time.Time `json:"end"`
 }
 
-func (s *Server) statusView(ctx context.Context, now time.Time) (StatusView, error) {
+// statusView is the page's content; full includes the internal
+// components (signed-in users). The banner follows only what is shown, so
+// an internal part going down does not show on a public page.
+func (s *Server) statusView(ctx context.Context, now time.Time, full bool) (StatusView, error) {
 	cfg, _ := s.statusConfig()
 	v := StatusView{Title: cfg.Title, Overall: "operational", Updated: now, Notices: []Notice{}, Maintenance: []PublicWindow{}}
 	comps, err := s.componentStates(ctx, cfg, now)
 	if err != nil {
 		return v, err
+	}
+	if !full {
+		comps = slices.DeleteFunc(comps, func(c ComponentStatus) bool { return c.Internal })
 	}
 	days, err := s.store.StatusDays(now.UTC().AddDate(0, 0, -89).Format("2006-01-02"))
 	if err != nil {
@@ -419,8 +475,18 @@ func (s *Server) statusRoutes(mux *http.ServeMux) {
 			s.viewer(next)(w, r)
 		}
 	}
+	// Signed in (a session or a token): every component, internal ones too.
+	// A private page has checked the sign-in already (and taken the
+	// credentials off the request); a public one asks here.
+	signedIn := func(r *http.Request) bool {
+		p := caller(r)
+		if p == nil {
+			p, _ = s.identify(r)
+		}
+		return p != nil && !p.Issuer
+	}
 	mux.HandleFunc("GET /api/v1/status", open(func(w http.ResponseWriter, r *http.Request) {
-		v, err := s.statusView(r.Context(), time.Now())
+		v, err := s.statusView(r.Context(), time.Now(), signedIn(r))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
@@ -429,7 +495,7 @@ func (s *Server) statusRoutes(mux *http.ServeMux) {
 		writeJSON(w, v)
 	}))
 	mux.HandleFunc("GET /status", open(func(w http.ResponseWriter, r *http.Request) {
-		v, err := s.statusView(r.Context(), time.Now())
+		v, err := s.statusView(r.Context(), time.Now(), signedIn(r))
 		if err != nil {
 			http.Error(w, "the status is not available right now", http.StatusBadGateway)
 			return
@@ -437,6 +503,7 @@ func (s *Server) statusRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+		w.Header().Set("X-Robots-Tag", "noindex")
 		if err := statusTmpl.Execute(w, v); err != nil {
 			s.log.Warn("status page", "err", err)
 		}

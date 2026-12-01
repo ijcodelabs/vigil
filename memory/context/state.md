@@ -1971,6 +1971,19 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
   which the server never annotated.
 - Checked locally: Escalate on the ack page paged the backup person on a
   fake Bot API at once; the timed levels in the test.
+## Status page: groups and match_any (built 2026-12-01)
+
+- Components get `group` (a heading on /status, in file order) and
+  `match_any` (more matcher sets; an alert matching all of any one set
+  counts). Asked when the trial's services were put on the page: each is
+  seen through its HAProxy backend, its containers, its scrape job or
+  probe and its own alerts, which share no label.
+- `internal: true` components only for signed-in users (public page, its
+  JSON and its banner leave them out); `noindex` on the page. Asked so a
+  public page does not point attackers at the secret store, the edge or
+  the server.
+- The trial's page (16 components in four groups) lives with the
+  deployment, not here.
 
 ## Next
 

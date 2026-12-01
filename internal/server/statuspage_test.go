@@ -48,11 +48,23 @@ func TestStatusPage(t *testing.T) {
 		t.Fatalf("config: %d %s", code, body)
 	}
 
+	// match_any: a component seen through several kinds of alert, under a group.
+	if code, _ := admin("PUT", "/api/v1/status/config", "components: [{name: api, title: API, match_any: [[]]}]"); code != 400 {
+		t.Errorf("empty match_any set: %d", code)
+	}
+	if code, _ := admin("PUT", "/api/v1/status/config", "components: [{name: api, title: API, match_any: [['a=~(']]}]"); code != 400 {
+		t.Errorf("bad match_any matcher: %d", code)
+	}
+	cfg = cfg + "  - name: chat\n    title: Chat\n    group: Shop\n    match_any:\n      - [alertname=HaproxyBackendDown, proxy=chat_backend]\n      - ['container=~chat-ws|chat-redis']\n  - {name: voice, title: Voice, group: Shop, match_any: [[proxy=voice_backend], [container=voice-redis]]}\n"
+	if code, body := admin("PUT", "/api/v1/status/config", cfg); code != 204 {
+		t.Fatalf("config with match_any: %d %s", code, body)
+	}
+
 	// Private by default.
 	if code, _ := anon("/status"); code != 401 {
 		t.Errorf("private page, anonymous: %d", code)
 	}
-	if s := status(); s["overall"] != "operational" || len(s["components"].([]any)) != 2 ||
+	if s := status(); s["overall"] != "operational" || len(s["components"].([]any)) != 4 ||
 		len(s["components"].([]any)[0].(map[string]any)["days"].([]any)) != 90 {
 		t.Errorf("all well: %v", s)
 	}
@@ -69,6 +81,18 @@ func TestStatusPage(t *testing.T) {
 	post(`{"alertname":"ProbeSlow","probe":"shop-home","severity":"warning"}`)
 	if comp("api") != "outage" || comp("web") != "degraded" || status()["overall"] != "outage" {
 		t.Errorf("with alerts: api %s, web %s, overall %v", comp("api"), comp("web"), status()["overall"])
+	}
+	if comp("chat") != "operational" || comp("voice") != "operational" {
+		t.Errorf("before their alerts: chat %s, voice %s", comp("chat"), comp("voice"))
+	}
+	post(`{"alertname":"HaproxyBackendDown","proxy":"chat_backend","severity":"warning"}`)
+	post(`{"alertname":"ContainerRestarting","container":"voice-redis","severity":"warning"}`)
+	post(`{"alertname":"HaproxyBackendDown","proxy":"web_backend","severity":"critical"}`) // nobody's backend here
+	if comp("chat") != "degraded" || comp("voice") != "degraded" {
+		t.Errorf("an alert of the first set (chat %s) and of the second (voice %s)", comp("chat"), comp("voice"))
+	}
+	if _, page := admin("GET", "/status", ""); !strings.Contains(page, "<h3>Shop</h3>") || strings.Count(page, `<div class="panel">`) < 2 {
+		t.Errorf("the group heading is missing from the page")
 	}
 	// A maintenance window over the API: maintenance, not outage.
 	now := time.Now().UTC()
@@ -124,5 +148,36 @@ func TestStatusPage(t *testing.T) {
 	}
 	if code, _ := anon("/api/v1/status/config"); code != 401 {
 		t.Errorf("config is admin only: %d", code)
+	}
+
+	// An internal component (the parts behind the services) shows only to
+	// signed-in users; its outage does not reach the public banner.
+	internal := "public: true\ncomponents:\n  - {name: web, title: Website, matchers: [probe=shop-home]}\n" +
+		"  - {name: vault, title: Secrets store, internal: true, matchers: [service=vault]}\n"
+	if code, body := admin("PUT", "/api/v1/status/config", internal); code != 204 {
+		t.Fatalf("internal config: %d %s", code, body)
+	}
+	post(`{"alertname":"VaultSealed","service":"vault","severity":"critical"}`)
+	for _, n := range []int64{1, 2, 3, 4} { // the earlier notices would raise the banner: resolve them
+		admin("DELETE", fmt.Sprintf("/api/v1/status/notices/%d", n), "")
+	}
+	_, js = anon("/api/v1/status")
+	_, page = anon("/status")
+	if strings.Contains(js, "vault") || strings.Contains(js, "Secrets store") || strings.Contains(page, "Secrets store") {
+		t.Errorf("the public page shows the internal component: %s", js)
+	}
+	if !strings.Contains(page, `<meta name="robots" content="noindex">`) {
+		t.Error("the page asks search engines to list it")
+	}
+	if strings.Contains(js, `"overall":"outage"`) {
+		t.Errorf("the internal outage reached the public banner: %s", js)
+	}
+	if comp("vault") != "outage" {
+		t.Errorf("signed in, the internal component: %s", comp("vault"))
+	}
+	// A private page (sign-in checked before the handler) shows them too.
+	admin("PUT", "/api/v1/status/config", strings.Replace(internal, "public: true", "public: false", 1))
+	if comp("vault") != "outage" {
+		t.Errorf("signed in on a private page, the internal component: %s", comp("vault"))
 	}
 }
