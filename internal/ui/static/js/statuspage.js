@@ -28,7 +28,7 @@ export function StatusPage({ admin }) {
       <div class="panel flush">${(data.components || []).length === 0
         ? html`<div class="empty">No components yet.${admin ? ' “Edit components” says which alerts belong to each.' : ''}</div>` : html`<table>
         <thead><tr><th>Component</th><th>Now</th></tr></thead>
-        <tbody>${(data.components || []).map(c => html`<tr><td>${c.title}${c.description && html`<div class="muted" style="font-size: 12.5px">${c.description}</div>`}</td>
+        <tbody>${(data.components || []).map(c => html`<tr><td>${c.group && html`<span class="muted">${c.group} · </span>`}${c.title}${c.internal && html` <span class="chip">internal</span>`}${c.description && html`<div class="muted" style="font-size: 12.5px">${c.description}</div>`}</td>
           <td><${Badge} kind=${KIND[c.state]}>${c.state}<//></td></tr>`)}</tbody></table>`}</div>
       <h2 class="section" style="margin-top: 22px">Notices</h2>
       <div class="panel flush">${(data.notices || []).length === 0 ? html`<div class="empty">No notices in the last 7 days.</div>` : html`<table>

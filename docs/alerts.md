@@ -576,11 +576,25 @@ components:
     matchers: [service=shop-api]
   - name: website
     title: Website
-    matchers: ['alertname=ProbeFailing', 'probe=shop-home']
+    group: Shop          # components with the same group are listed under it
+    match_any:           # an alert matching all of any one set is about it
+      - ['alertname=ProbeFailing', 'probe=shop-home']
+      - ['alertname=HaproxyBackendDown', 'proxy=shop_web']
+      - ['container=~shop-web|shop-assets']
 ```
 
 A component's state comes from the alerts whose labels match all of its
-matchers: a **critical** one firing is an *outage*, a warning a
+`matchers`, or all of any one set in `match_any`: one service is usually
+seen through several kinds of alert (its proxy backend, its containers,
+its scrape job or probe), and those carry different labels. Components
+with a `group` are listed under that heading, in the order of the file.
+A component with `internal: true` is shown only to signed-in users: on a
+public page, keep the parts behind your services (a secret store, the
+proxy in front, the server itself, the monitoring) out of view, and let
+the customer-facing components follow them through their matchers
+instead. The banner of the public page follows only what it shows. The
+page asks search engines not to list it.
+The state: a **critical** one firing is an *outage*, a warning a
 *degradation*; alerts held back by a [maintenance
 window](#maintenance-windows) show as *maintenance*; alerts silenced by
 hand and `info` alerts do not count. The day bars keep each day's worst
@@ -593,7 +607,9 @@ notices stay on the page for 7 days. An open notice makes the banner at
 least *degraded* (minor) or *outage* (major).
 
 What the page never shows: alerts, their labels, hosts, matchers or who
-wrote a notice. Only the titles and messages you wrote and the states.
+wrote a notice. On a public page, notices and maintenance
+titles are what people read: say what they notice and when it is fixed,
+not which software, version or weakness is behind it. Only the titles and messages you wrote and the states.
 While `public` is false only signed-in users see it.
 
 Not yet: email subscriptions for people who want to be told when the

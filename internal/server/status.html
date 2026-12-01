@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="60">
 <title>{{.Title}}</title>
+<meta name="robots" content="noindex">
 <style>
   :root { --bg: #f6f7f9; --panel: #fff; --text: #1b1f24; --muted: #5f6b7a; --border: #dde1e6;
     --ok: #1f9d55; --maint: #3b82f6; --deg: #d97706; --out: #dc2626; --none: #cfd5dc; }
@@ -14,6 +15,8 @@
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { max-width: 760px; margin: 0 auto; padding: 32px 16px 60px; }
   h1 { font-size: 24px; margin: 0 0 18px; }
+  h3 { font-size: 14px; margin: 18px 0 8px; }
+  .panel + h3 { margin-top: 22px; }
   h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
   .banner { padding: 14px 16px; border-radius: 8px; color: #fff; font-weight: 600; margin-bottom: 8px; }
   .operational { background: var(--ok); } .maintenance { background: var(--maint); }
@@ -58,10 +61,10 @@
 
 {{if .Components}}
 <h2>Components</h2>
-<div class="panel">{{range .Components}}<div class="comp">
-<div class="row"><span class="name">{{.Title}}</span><span class="state {{.State}}">{{.State}}</span></div>
-{{if .Description}}<div class="muted">{{.Description}}</div>{{end}}
-<div class="days" aria-label="last 90 days">{{range .Days}}<span class="{{.}}" title="{{if .}}{{.}}{{else}}no data{{end}}"></span>{{end}}</div>
+{{$group := ""}}{{range $i, $c := .Components}}{{if or (eq $i 0) (ne $c.Group $group)}}{{if gt $i 0}}</div>{{end}}{{if $c.Group}}<h3>{{$c.Group}}</h3>{{end}}<div class="panel">{{$group = $c.Group}}{{end}}<div class="comp">
+<div class="row"><span class="name">{{$c.Title}}</span><span class="state {{$c.State}}">{{$c.State}}</span></div>
+{{if $c.Description}}<div class="muted">{{$c.Description}}</div>{{end}}
+<div class="days" aria-label="last 90 days">{{range $c.Days}}<span class="{{.}}" title="{{if .}}{{.}}{{else}}no data{{end}}"></span>{{end}}</div>
 <div class="row muted"><span style="flex:1">90 days ago</span><span>today</span></div>
 </div>{{end}}</div>
 {{end}}
