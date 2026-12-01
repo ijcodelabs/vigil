@@ -1987,10 +1987,10 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 
 ## Next
 
-- Incidents: items 1-7 built (2026-11-29); trial, the owner's test and PRs
-  next. Email can be sent (2026-12-01), so status page email
-  subscriptions can be built on it; on-call (and "escalate" in the
-  acknowledge link) next.
+- Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes
+  status page email subscriptions possible; not built. On-call steps 1-3
+  (schedules, paging, escalation) merged 2026-12-01; calls/SMS later (an
+  own PBX/WebRTC idea in gaps.md).
 - Foundations, build order in `direction.md`: step 1 on paper (data
   classes, tenant model, envelope, retention, integrity claims), reviewed
   by a second model; step 3 (CI budgets) can run beside it; step 4 (mTLS,
