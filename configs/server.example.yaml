@@ -2,6 +2,7 @@
 listen: ":8080"
 data_dir: /var/lib/vigil
 external_url: http://vigil.example.internal:8080   # used for links in notifications
+# telegram_api: https://api.telegram.org           # where on-call pages to Telegram go (a Bot API server of your own)
 
 # Silences are announced: the contacts of the alerts a new silence covers are
 # told who made it, until when and why, and hear when an alert they were told

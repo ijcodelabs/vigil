@@ -1940,6 +1940,22 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
   settings, Telegram) and paging the person on call; step 3: escalation
   with the acknowledge link's "escalate".
 
+## On-call, step 2: paging (built 2026-12-01)
+
+- Schedule `page` (warning/critical) and `page_since` (set by the server
+  when paging is switched on, so already firing alerts never page).
+- `user_contacts` (email, Telegram chat id) per user; `oncall_pages` keyed
+  by schedule + labels + start, so each firing pages once; nothing
+  delivered is retried for ten minutes after the alert started, then
+  recorded. `pagingLoop` every 30 s groups a person's new alerts into one
+  message. Email via `SendMail`, Telegram via the bot token in the secret
+  store (`telegram_bot_token`); errors drop the URL (it holds the token).
+- Checked locally with a dev Vault, a fake relay and a fake Bot API: test
+  page, a critical alert paged once, a warning not.
+- Next (step 3): escalation (the next layer or person when nobody
+  acknowledges within N minutes), "escalate" in the acknowledge link;
+  later calls (an own PBX/WebRTC idea in gaps.md).
+
 ## Next
 
 - Incidents: items 1-7 built (2026-11-29); trial, the owner's test and PRs

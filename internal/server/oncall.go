@@ -221,7 +221,14 @@ func (s *Server) oncallRoutes(mux *http.ServeMux) {
 		for _, u := range users {
 			names = append(names, u.Name)
 		}
-		writeJSON(w, map[string]any{"schedules": list, "users": names, "me": caller(r).User})
+		// Who can be reached, and how (never the addresses: viewers see this).
+		reach := map[string][]string{}
+		if all, err := s.store.AllUserContacts(); err == nil {
+			for u, c := range all {
+				reach[u] = c.kinds()
+			}
+		}
+		writeJSON(w, map[string]any{"schedules": list, "users": names, "me": caller(r).User, "reachable": reach})
 	}))
 	mux.HandleFunc("PUT /api/v1/oncall/{name}", s.admin(func(w http.ResponseWriter, r *http.Request) {
 		var sc oncall.Schedule
@@ -237,6 +244,20 @@ func (s *Server) oncallRoutes(mux *http.ServeMux) {
 			if _, err := alerting.ParseMatchers(sc.Matchers); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
+			}
+		}
+		// Paging counts from when it was switched on, so turning it on does
+		// not page for everything already firing.
+		sc.PageSince = nil
+		if sc.Page != "" {
+			now := time.Now().UTC()
+			sc.PageSince = &now
+			if list, err := s.store.OncallSchedules(); err == nil {
+				for _, old := range list {
+					if old.Name == sc.Name && old.Page != "" && old.PageSince != nil {
+						sc.PageSince = old.PageSince
+					}
+				}
 			}
 		}
 		if err := s.store.PutOncallSchedule(sc, caller(r).User); err != nil {

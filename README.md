@@ -101,8 +101,9 @@ large fleets. Expect rough edges, and please say what you find.
   it covers and tells their contacts once. **Ignore** keeps alerts that are
   wrong on purpose quiet until you stop it.
 - **On-call schedules**: rotations of your users (daily, weekly or every N
-  hours, with layers and overrides), who is on call now and next, and the
-  name on every alert a schedule covers. [On-call](docs/alerts.md#on-call-schedules)
+  hours, with layers and overrides), who is on call now and next, the name
+  on every alert a schedule covers, and a page by email or Telegram when
+  one starts. [On-call](docs/alerts.md#on-call-schedules)
 - **Check-ins**: backups and cron jobs call vigil when they finish; an alert
   when one is late or reports a failure, with each run's duration and
   history.

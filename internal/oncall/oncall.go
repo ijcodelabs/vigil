@@ -29,6 +29,28 @@ type Schedule struct {
 	TZ       string   `json:"tz"`                 // Europe/Zagreb; empty: UTC
 	Matchers []string `json:"matchers,omitempty"` // which alerts it covers; empty: all
 	Layers   []Layer  `json:"layers"`
+	// Page is the lowest severity that pages the person on call: warning
+	// or critical; empty pages nobody (the name is still on the alerts).
+	Page string `json:"page,omitempty"`
+	// PageSince is when paging was switched on: alerts that started
+	// before it do not page, so turning it on does not page for
+	// everything already firing. Set by the server.
+	PageSince *time.Time `json:"page_since,omitempty"`
+}
+
+var severities = []string{"info", "warning", "critical"}
+
+// Pages says whether an alert of this severity pages under the schedule.
+// An alert without a known severity counts as a warning.
+func (s *Schedule) Pages(severity string) bool {
+	if s.Page == "" {
+		return false
+	}
+	i := slices.Index(severities, severity)
+	if i < 0 {
+		i = 1
+	}
+	return i >= slices.Index(severities, s.Page)
 }
 
 // Layer is one rotation of people.
@@ -77,6 +99,9 @@ func (s *Schedule) Check(known func(string) bool) error {
 	}
 	if _, err := time.LoadLocation(s.TZ); err != nil {
 		return fmt.Errorf("tz %q is not a time zone (like Europe/Zagreb)", s.TZ)
+	}
+	if s.Page != "" && s.Page != "warning" && s.Page != "critical" {
+		return errors.New("page is warning, critical or empty (no paging)")
 	}
 	if len(s.Layers) == 0 {
 		return errors.New("a schedule needs at least one layer")

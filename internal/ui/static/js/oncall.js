@@ -28,7 +28,9 @@ export function Oncall({ admin }) {
     try { await api(`/api/v1/oncall/${sc.name}/overrides/${o.id}`, { method: 'DELETE' }); reload(); } catch (e) { alert(e.message); }
   };
   const schedules = data?.schedules || [];
+  const reach = u => (data?.reachable || {})[u] || [];
   return html`
+    ${data && html`<${MyContacts} me=${data.me} admin=${admin} users=${data.users} onSaved=${reload} />`}
     <div class="row" style="margin-bottom: 14px">
       <span class="muted">Who is on call: alerts a schedule covers name that person (annotation <code>oncall</code>), for your message templates.</span>
       <span class="spacer"></span>
@@ -41,6 +43,7 @@ export function Oncall({ admin }) {
         <div class="row">
           <h3 style="margin: 0">${sc.title}</h3>
           <span class="muted">${sc.matchers?.length ? sc.matchers.map(m => html`<span class="chip">${m}</span>`) : 'all alerts'}</span>
+          ${sc.page ? html`<${Badge} kind="info">pages on ${sc.page === 'critical' ? 'critical' : 'warning and critical'}<//>` : html`<span class="muted" style="font-size: 12.5px">no paging</span>`}
           <span class="spacer"></span>
           <button class="small" onClick=${() => setOverriding(sc)}>${admin ? 'Override…' : 'Take over…'}</button>
           ${admin && html`<button class="small" onClick=${() => setEditing(sc)}>Edit</button>
@@ -50,7 +53,8 @@ export function Oncall({ admin }) {
           <div><div class="muted" style="font-size: 12px">On call now</div>
             ${sc.now.user ? html`<strong style="font-size: 17px">${sc.now.user}</strong>
               ${sc.now.user === data.me && html` <${Badge} kind="info">you<//>`}
-              <span class="muted"> until ${when(sc.now.end)}${sc.now.layer === 'override' ? ' (override)' : ''}</span>`
+              <span class="muted"> until ${when(sc.now.end)}${sc.now.layer === 'override' ? ' (override)' : ''}</span>
+              ${sc.page && reach(sc.now.user).length === 0 && html`<div class="error-text" style="font-size: 12.5px">${sc.now.user} has no contact method: pages cannot reach them</div>`}`
               : html`<${Badge} kind="bad">nobody<//>`}</div>
           ${sc.next && html`<div><div class="muted" style="font-size: 12px">Next</div>
             <strong>${sc.next.user || 'nobody'}</strong> <span class="muted">from ${when(sc.next.start)}</span></div>`}
@@ -70,6 +74,7 @@ export function Oncall({ admin }) {
             ${(admin || o.user === data.me || o.by === data.me) && html`<button class="small" onClick=${() => dropOverride(sc, o)}>Remove</button>`}
           </div>`)}</div>`}
       </div>`)}
+    ${data && html`<${RecentPages} />`}
     ${editing && html`<${ScheduleForm} schedule=${editing} users=${data?.users || []} onClose=${() => { setEditing(null); reload(); }} />`}
     ${overriding && html`<${OverrideForm} schedule=${overriding} admin=${admin} me=${data?.me} users=${data?.users || []}
       onClose=${() => { setOverriding(null); reload(); }} />`}`;
@@ -83,13 +88,14 @@ function ScheduleForm({ schedule: sc, users, onClose }) {
   const [title, setTitle] = useState(sc.title || '');
   const [tz, setTz] = useState(sc.tz || Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [matchers, setMatchers] = useState((sc.matchers || []).join('\n'));
+  const [page, setPage] = useState(sc.page || '');
   const [layers, setLayers] = useState(sc.layers?.length ? sc.layers.map(l => ({ ...blankLayer(), ...l, days: l.days || [] })) : [blankLayer()]);
   const [error, setError] = useState(null);
   const setLayer = (i, k, v) => setLayers(ls => ls.map((l, j) => j === i ? { ...l, [k]: v } : l));
   const toggle = (list, v) => list.includes(v) ? list.filter(x => x !== v) : [...list, v];
   const submit = async e => {
     e.preventDefault(); setError(null);
-    const body = { title: title.trim(), tz: tz.trim(), matchers: matchers.split('\n').map(l => l.trim()).filter(Boolean),
+    const body = { title: title.trim(), tz: tz.trim(), page, matchers: matchers.split('\n').map(l => l.trim()).filter(Boolean),
       layers: layers.map(l => ({ ...l, hours: Number(l.hours) || 0 })) };
     try { await api(`/api/v1/oncall/${encodeURIComponent(name.trim())}`, { method: 'PUT', body }); onClose(); }
     catch (err) { setError(err.message); }
@@ -103,6 +109,12 @@ function ScheduleForm({ schedule: sc, users, onClose }) {
     </div>
     <div class="field"><label>For alerts whose labels match all of these <span class="muted">(one per line; empty: every alert)</span></label>
       <textarea rows="2" spellcheck="false" placeholder="team=shop" value=${matchers} onInput=${e => setMatchers(e.target.value)}></textarea></div>
+    <div class="field"><label>Page the person on call</label>
+      <select value=${page} onChange=${e => setPage(e.target.value)}>
+        <option value="">no: only name them on the alerts</option>
+        <option value="critical">for critical alerts</option>
+        <option value="warning">for warnings and critical alerts</option></select>
+      <div class="muted" style="font-size: 12.5px">Once per alert, by email and Telegram as each person set them; alerts already firing when you switch it on do not page.</div></div>
     ${users.length === 0 && html`<div class="error">This server has no user accounts yet: add them on the Users page first.</div>`}
     ${layers.map((l, i) => html`<div class="panel" style="margin: 0 0 10px; padding: 10px 12px">
       <div class="row"><strong>${i === layers.length - 1 && layers.length > 1 ? 'Top layer' : `Layer ${i + 1}`}</strong>
@@ -160,4 +172,61 @@ function OverrideForm({ schedule: sc, admin, me, users, onClose }) {
     <${ErrorBox} error=${error} />
     <div class="actions"><button type="button" onClick=${onClose}>Cancel</button><button class="primary">Save</button></div>
   </form><//>`;
+}
+
+// MyContacts: how you are reached when you are paged; admins also set
+// other people's.
+function MyContacts({ me, admin, users, onSaved }) {
+  const { data, reload } = useLoad(() => api('/api/v1/oncall/contacts'));
+  const [who, setWho] = useState(me);
+  const [form, setForm] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const cur = form || (data && data[who]) || {};
+  const set = k => e => setForm({ ...cur, [k]: e.target.value });
+  const save = async e => {
+    e.preventDefault(); setMsg(null);
+    try { await api(`/api/v1/oncall/contacts/${encodeURIComponent(who)}`, { method: 'PUT', body: { email: cur.email || '', telegram: cur.telegram || '' } });
+      setForm(null); setMsg({ ok: 'Saved.' }); reload(); onSaved(); }
+    catch (err) { setMsg({ error: err.message }); }
+  };
+  const test = async () => {
+    setBusy(true); setMsg(null);
+    try { const r = await api('/api/v1/oncall/contacts/test', { method: 'POST' }); setMsg(r.ok ? { ok: 'Sent: ' + r.result } : { error: r.result }); }
+    catch (err) { setMsg({ error: err.message }); }
+    setBusy(false);
+  };
+  const canPick = admin && users.length > 0;
+  return html`<div class="panel" style="margin-bottom: 14px">
+    <form class="row" style="gap: 10px; flex-wrap: wrap; align-items: flex-end" onSubmit=${save}>
+      <div><div class="muted" style="font-size: 12px">How ${who === me ? 'you are' : who + ' is'} paged</div>
+        ${canPick ? html`<select value=${who} onChange=${e => { setWho(e.target.value); setForm(null); setMsg(null); }}>
+          ${[...new Set([me, ...users])].filter(u => users.includes(u)).map(u => html`<option value=${u}>${u === me ? `${u} (you)` : u}</option>`)}</select>`
+          : html`<strong>${me}</strong>`}</div>
+      <div style="flex: 1; min-width: 200px"><div class="muted" style="font-size: 12px">Email</div>
+        <input type="email" placeholder="you@example.com" value=${cur.email || ''} onInput=${set('email')} /></div>
+      <div style="flex: 0.6; min-width: 140px"><div class="muted" style="font-size: 12px">Telegram chat id</div>
+        <input inputmode="numeric" placeholder="123456789" value=${cur.telegram || ''} onInput=${set('telegram')} /></div>
+      <button>Save</button>
+      ${who === me && html`<button type="button" disabled=${busy} onClick=${test}>${busy ? 'Sending…' : 'Send me a test page'}</button>`}
+    </form>
+    ${msg && html`<div style="margin-top: 8px; font-size: 13px">${msg.ok ? html`<span class="muted">${msg.ok}</span>` : html`<span class="error-text">${msg.error}</span>`}</div>`}
+    <div class="muted" style="font-size: 12px; margin-top: 6px">Email goes through the Email settings; Telegram through the bot whose token is under Secrets.
+      Your chat id: write to the bot, then open its getUpdates.</div>
+  </div>`;
+}
+
+function RecentPages() {
+  const { data, error } = useLoad(() => api('/api/v1/oncall/pages'), [], 60000);
+  if (error) return html`<${ErrorBox} error=${error} />`;
+  return html`<h2 class="section" style="margin-top: 22px">Recent pages</h2>
+    <div class="panel flush">${!data ? html`<div class="empty">Loading…</div>` : data.length === 0
+      ? html`<div class="empty">Nobody has been paged yet.</div>` : html`<table>
+      <thead><tr><th>When</th><th>Alert</th><th>Paged</th><th>How it went</th></tr></thead>
+      <tbody>${data.slice(0, 30).map(p => html`<tr>
+        <td style="white-space: nowrap">${when(p.sent)}</td>
+        <td><strong>${p.alert}</strong> <span class="muted">${p.severity}</span>${p.summary && html`<div class="muted" style="font-size: 12.5px">${p.summary}</div>`}</td>
+        <td>${p.user || html`<span class="muted">nobody on call</span>`} <span class="muted">(${p.schedule})</span></td>
+        <td>${p.ok ? html`<${Badge} kind="ok">delivered<//>` : html`<${Badge} kind="bad">not delivered<//>`} <span class="muted" style="font-size: 12.5px">${p.result}</span></td>
+      </tr>`)}</tbody></table>`}</div>`;
 }

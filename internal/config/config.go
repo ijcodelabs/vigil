@@ -715,6 +715,9 @@ type Server struct {
 	// ExternalURL is how people reach this server; it is used for links in
 	// notifications.
 	ExternalURL string `yaml:"external_url"`
+	// TelegramAPI is where on-call pages to Telegram go: a Bot API server
+	// of your own (or a proxy). Empty: https://api.telegram.org.
+	TelegramAPI string `yaml:"telegram_api"`
 	// NotifySilences tells the contacts of the alerts concerned when a
 	// silence is made, and when an alert they were told about ends while
 	// silenced. On unless set to false.

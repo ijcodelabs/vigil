@@ -175,10 +175,14 @@ in the `Authorization: Bearer` header and is accepted on
 | `PUT /api/v1/maintenance/{name}` | create or replace one; admin only. JSON as above; applied at once (a window covering now silences now). 400 with the reason if it does not check out |
 | `DELETE /api/v1/maintenance/{name}` | remove one and end its silence; admin only |
 | `GET /api/v1/oncall` | `schedules` (each: `name`, `title`, `tz`, `matchers`, `layers`, `now` and `next` (`user`, `start`, `end`, `layer`), `shifts` for the next 14 days, `overrides`), `users` (who can be on call), `me` |
-| `PUT /api/v1/oncall/{name}` | create or replace a schedule; admin only. `{"title", "tz": "Europe/Zagreb", "matchers": ["team=shop"], "layers": [{"name", "users": ["ana", "ben"], "rotation": "daily\|weekly\|hours", "hours", "start": "2026-12-07", "handoff": "09:00", "days": ["sat", "sun"]}]}`; layers bottom first |
+| `PUT /api/v1/oncall/{name}` | create or replace a schedule; admin only. `{"title", "tz": "Europe/Zagreb", "matchers": ["team=shop"], "layers": [{"name", "users": ["ana", "ben"], "rotation": "daily\|weekly\|hours", "hours", "start": "2026-12-07", "handoff": "09:00", "days": ["sat", "sun"]}], "page": "critical\|warning"}`; layers bottom first; `page` (empty: no paging) pages the person on call |
 | `DELETE /api/v1/oncall/{name}` | remove a schedule and its overrides; admin only |
 | `POST /api/v1/oncall/{name}/overrides` | `{"user", "start", "end", "note"}`: put someone on call for a while (at most 31 days); without `user`, yourself. Only admins name someone else |
 | `DELETE /api/v1/oncall/{name}/overrides/{id}` | remove an override: admins, or the person it names or who made it |
+| `GET /api/v1/oncall/contacts` | how people are paged: `{"user": {"email", "telegram"}}`, everyone's for admins, your own otherwise |
+| `PUT /api/v1/oncall/contacts/{user}` | `{"email": "…", "telegram": "123456789"}` (a chat id); your own, or anyone's as an admin. Both empty removes them |
+| `POST /api/v1/oncall/contacts/test` | a test page to yourself; `{"ok", "result": "email ok; telegram ok"}` |
+| `GET /api/v1/oncall/pages` | the last 100 pages: `schedule`, `user` (`""`: nobody on call), `alert`, `severity`, `summary`, `sent`, `result`, `ok` |
 
 ## Status page
 
@@ -277,7 +281,7 @@ Names that may hold a certificate from the server's authority (APM,
 | `PUT /api/v1/secrets/store` | the same plus `"password"` (yours, or the admin token): test and save. An empty credential keeps the saved one only for the same address and login |
 | `POST /api/v1/secrets/store/remove` | `{"password": "…"}` |
 | `GET /api/v1/secrets/store/list?prefix=` | secret names under the mount |
-| `PUT /api/v1/secrets/uses/{name}` | `{"path": "anthropic", "field": "api_key"}`; `name` is `ai_api_key` or `smtp_password` |
+| `PUT /api/v1/secrets/uses/{name}` | `{"path": "anthropic", "field": "api_key"}`; `name` is `ai_api_key` or `smtp_password` or `telegram_bot_token` |
 | `POST /api/v1/secrets/uses/{name}/test` | read it again, and for the AI key ask the provider whether it accepts it |
 | `GET /api/v1/email` | the SMTP relay settings and where its password comes from, with whether it is there (never the value); admin only |
 | `PUT /api/v1/email` | `{"settings": {"host", "port", "security": "starttls\|tls\|none", "username", "from", "hello"}, "password_action": "keep\|write\|choose\|none", "value": "…", "ref": {"path", "field"}, "password": "…"}`: `write` puts `value` into the secret store at `ref` (default `smtp` / `password`), `choose` uses a secret already there; `password` is yours (or the admin token) |
