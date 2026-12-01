@@ -3,11 +3,17 @@
 # one (tests, govulncheck, every action and image still pinned) and a person
 # merges it. Actions stay pinned to commits and images to digests: Dependabot
 # updates the hash together with its version comment.
+#
+# Cooldown: a version is proposed only once it has been out for two weeks
+# (a month for a major version). Packages taken over by an attacker are
+# usually found and pulled within days, so a fresh release is the risky
+# one. Security updates are not held back by this.
 version: 2
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule: {interval: weekly, day: monday}
+    cooldown: {default-days: 14, semver-major-days: 30}
     groups:
       go-modules: {patterns: ["*"]}
     open-pull-requests-limit: 5
@@ -19,6 +25,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: weekly, day: monday}
+    cooldown: {default-days: 14, semver-major-days: 30}
     groups:
       actions: {patterns: ["*"]}
     ignore:
@@ -29,8 +36,10 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly, day: monday}
+    cooldown: {default-days: 14, semver-major-days: 30}
   - package-ecosystem: docker-compose
     directory: /deploy
     schedule: {interval: weekly, day: monday}
+    cooldown: {default-days: 14, semver-major-days: 30}
     groups:
       victoria: {patterns: ["victoriametrics/*"]}
