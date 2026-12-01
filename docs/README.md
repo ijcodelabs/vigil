@@ -45,6 +45,7 @@ events and dashboards. It is a few static Go binaries: the **agent**
 | see what Claude Code costs and does | [Claude Code](claude-code.md) |
 | watch Portun and Portun Jump, and SSH logins that bypass them | [Portun and Portun Jump](portun.md) |
 | see at a glance what needs attention | [Home](home.md) |
+| show people whether your services work, publicly or internally | [Status page](alerts.md#status-page) |
 | keep the AI key in your OpenBao or Vault | [Secrets](secrets.md) |
 | send email from vigil (SMTP), its password in your OpenBao | [Email](email.md) |
 | be told when something is wrong | [Alerts](alerts.md) |
