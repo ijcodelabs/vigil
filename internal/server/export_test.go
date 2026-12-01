@@ -18,3 +18,7 @@ func (s *Server) SyncIncidents(ctx context.Context, now time.Time) { s.syncIncid
 func (s *Server) PageOnce(ctx context.Context, now time.Time) error { return s.pageOnce(ctx, now) }
 
 func (s *Server) SetTelegramAPI(url string) { s.telegramAPI = url }
+
+func (s *Server) AskEscalation(incidentKey, by string, at time.Time) error {
+	return s.store.RequestEscalation(incidentKey, by, at)
+}

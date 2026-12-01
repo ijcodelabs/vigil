@@ -1956,6 +1956,22 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
   acknowledges within N minutes), "escalate" in the acknowledge link;
   later calls (an own PBX/WebRTC idea in gaps.md).
 
+## On-call, step 3: escalation (built 2026-12-01)
+
+- Schedule `escalation` {after minutes, users, schedule, repeat 0-5}; needs
+  `page`. Each level is a row in `oncall_pages` under the first page's key
+  plus `|esc<level>`; due `after` minutes after the previous one while the
+  incident (incidents.FromAlert key) has no `AckBy`.
+- The acknowledge page shows Escalate when a schedule escalates one of the
+  incident's alerts; it records `oncall_escalate_now` and runs a look at
+  once (`pageMu` keeps the loop and the click from sending twice); a
+  request newer than the last level sends the next one even if
+  acknowledged.
+- Pages fill `ack_url`/`oncall` for alerts posted to the Alertmanager API,
+  which the server never annotated.
+- Checked locally: Escalate on the ack page paged the backup person on a
+  fake Bot API at once; the timed levels in the test.
+
 ## Next
 
 - Incidents: items 1-7 built (2026-11-29); trial, the owner's test and PRs

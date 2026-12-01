@@ -83,6 +83,7 @@ type Server struct {
 	oncall atomic.Pointer[oncallState]
 	// telegramAPI is where pages to Telegram go; empty: api.telegram.org.
 	telegramAPI string
+	pageMu      sync.Mutex   // one paging look at a time (paging.go)
 	live        liveSessions // AI coding sessions now (agentsessions.go)
 	rules       *rules.Manager
 	runCtx      context.Context // lifetime of the rule loops
@@ -180,6 +181,9 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	}
 	if err == nil {
 		err = initPaging(st.db)
+	}
+	if err == nil {
+		err = initEscalation(st.db)
 	}
 	if err != nil {
 		st.Close()
