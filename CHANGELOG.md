@@ -20,6 +20,12 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
   vigil sends its own mail through, with a test message. The relay's
   password is kept in your OpenBao or Vault: typed on the page, vigil
   writes it there, or it points at a secret already there.
+- **On-call schedules.** Alerts → On-call: rotations of the server's users
+  (daily, weekly or every N hours at a local handoff time, layers, days),
+  overrides (anyone can take a shift over for themselves), who is on call
+  now and for the next 14 days. Alerts a schedule covers carry the
+  annotation `oncall` with that person's name. Paging and escalation
+  come next.
 - **Working an incident.** Declare one by hand (Home), name who leads it,
   change its severity, add updates, resolve a declared one; a timeline that
   merges its history with vigil's configuration changes. Every alert gets

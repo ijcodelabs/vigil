@@ -599,6 +599,38 @@ While `public` is false only signed-in users see it.
 Not yet: email subscriptions for people who want to be told when the
 status changes.
 
+## On-call schedules
+
+**Alerts → On-call** says who is on call, now and for the next two weeks.
+A schedule is a rotation of this server's users (add them on the Users
+page first):
+
+- **Layers**: each rotates through its people **daily**, **weekly** or
+  **every N hours**, handing off at a local time of day in the schedule's
+  time zone (a 09:00 handoff stays at 09:00 across daylight saving). A
+  weekly layer hands off on the weekday of its first shift. **Only shifts
+  starting on** limits a layer to some days: a weekend layer of
+  Saturday and Sunday. Where several layers have someone, the top one
+  wins.
+- **For alerts whose labels match** (`team=shop`): the alerts the schedule
+  covers; empty covers every alert.
+- **Overrides** put one person on call for a stretch, over every layer:
+  swapping a shift, covering a day off. Admins can put anyone on call;
+  everyone else can **take over** for themselves, and remove their own
+  overrides. Of overlapping overrides, the one made last wins.
+
+Every alert a schedule covers gets the annotation **`oncall`**: the name of
+the person on call when the alert was sent (`ana`, or `ana (ops), ben
+(db)` when several schedules cover it). Use it in your message templates:
+
+```yaml
+text: '{{ range .Alerts }}{{ .Annotations.summary }}{{ with .Annotations.oncall }} · on call: {{ . }}{{ end }}{{ end }}'
+```
+
+Not yet: paging the person on call (by email, Telegram or a call) and
+escalating to the next one when nobody acknowledges. Those build on the
+schedules.
+
 ## Check-ins: jobs that report when they finish
 
 A backup, a cron task or a nightly export runs on a schedule, and nothing
