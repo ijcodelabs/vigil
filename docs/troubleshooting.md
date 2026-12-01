@@ -197,6 +197,26 @@ The message says why. Common ones:
   (for Telegram: whether the bot still sees the chat), and **Proved** when
   a message last got through.
 
+## A page did not arrive
+
+**Alerts → On-call → Recent pages** says what happened to each page:
+
+- *no contact method*: the person on call set neither email nor Telegram
+  (the schedule card warns about it too).
+- *nobody on call*: a gap in the schedule (a layer limited to some days, or
+  a first shift that has not started).
+- *email: …*: the relay's answer; **Email → Send a test message** shows
+  the same. An SMTP password that cannot be read means the secret store or
+  the chosen secret (**Secrets**).
+- *telegram: chat not found*: the chat id is wrong, or the person never
+  wrote to the bot. *Unauthorized*: the bot token in the store is wrong.
+- No row at all: the alert is below the schedule's `page` severity, does
+  not match its matchers, is silenced, or was already firing when paging
+  was switched on.
+
+Nothing delivered is tried again every 30 seconds for ten minutes.
+Escalations show in the same list as `escalation N`.
+
 ## Runtime events are off
 
 The Fleet page shows the reason next to the agent:

@@ -6,6 +6,7 @@ that a person has asked to do one of these:
 - "Install the vigil server and agents on my infrastructure."
 - "Install vigil agents on these servers and connect them to my vigil
   server."
+- "Set up email and on-call paging in our vigil." (Route D)
 
 If you are a person: give your assistant this file (or the repository) and
 one of those sentences. If you are the assistant: everything you need is
@@ -126,6 +127,10 @@ Ask the person; do not proceed on guesses.
 - Kubernetes clusters to include? Applications instrumented with
   OpenTelemetry? GPUs? Should alerts notify someone (email, Slack,
   Telegram, webhook)?
+- Does the person run OpenBao or Vault (vigil keeps passwords and tokens
+  there)? Should vigil send email itself (an SMTP relay: host, port,
+  sender), and should it page whoever is on call (who, which alerts, by
+  email or Telegram, escalate to whom)? These are Route D.
 
 ## Route A: install the server
 
@@ -517,6 +522,69 @@ Leave **runtime events** (`security.enabled`) off unless asked: they need
 Linux 5.8+, root, and rules written for the host.
 [Runtime events](security.md)
 
+## Route D: secrets, email and on-call
+
+Optional, after the server runs and the person has their own account. All
+of it is set up in the interface or through the API with the admin token;
+nothing goes into files on the host. Never paste a password or token into
+a command line or a message: the person types them, or you read them from
+a file on the target host.
+
+### D1. The secret store (OpenBao or Vault)
+
+vigil reads secrets from a KV v2 mount with an AppRole (or a token) of its
+own. The person creates the mount, policy and AppRole as
+[Secrets](secrets.md#what-to-create-in-openbao) shows, then **Secrets → Set
+up a secret store** in the interface (it asks for their password again).
+Give vigil's policy read on `vigil/data/*`; add `create` and `update` on
+`vigil/data/smtp` only if vigil should write the SMTP password itself.
+Check: `GET /api/v1/secrets` shows `"up": true` under `health`.
+
+### D2. Email
+
+**Email → Set up email**: relay host and port (587 with STARTTLS, 465 with
+TLS, 25 only for a relay on the person's network without a login), the
+sender, the login, and the password (typed there: vigil writes it into the
+store; or already in the store: chosen there). Then **Send a test message**
+to the person's own address and have them confirm it arrived. Alerts do
+not depend on this; it is for vigil's own mail (on-call pages, later status
+subscriptions). [Email](email.md)
+
+### D3. On-call: schedules, paging, escalation
+
+1. Every person on call needs a vigil account (**Users**).
+2. Each person, signed in as themselves, sets **Alerts → On-call → How you
+   are paged** (email, Telegram chat id) and clicks **Send me a test
+   page**. An admin can set them for someone else, but the test page goes
+   to whoever is signed in.
+3. For Telegram: a bot from @BotFather, its token put into the store by the
+   person (`bao kv put vigil/telegram token=-`), chosen under **Secrets** as
+   *Telegram bot token*; each person writes to the bot once and reads their
+   chat id from the bot's `getUpdates`.
+4. A schedule (interface, or the API):
+
+```bash
+curl -sk -X PUT -H "Authorization: Bearer $VIGIL_ADMIN_TOKEN" https://SERVER:8080/api/v1/oncall/ops -d '{
+  "title": "Operations", "tz": "Europe/Zagreb", "matchers": ["team=ops"],
+  "layers": [{"users": ["ana", "ben"], "rotation": "weekly", "start": "2026-12-07", "handoff": "09:00"}],
+  "page": "critical",
+  "escalation": {"after": 15, "users": ["lead"], "repeat": 1}}'
+```
+
+   Start with `page: critical` and narrow `matchers`: paging is real from
+   the moment it is saved (alerts already firing do not page). Check with
+   `GET /api/v1/oncall` (who is on call now, `reachable` per person) and,
+   after the first page, `GET /api/v1/oncall/pages`.
+5. Put the person's name into messages: `{{ .Annotations.oncall }}` and the
+   acknowledge link `{{ .Annotations.ack_url }}` in the contacts' templates
+   (needs `external_url` in the server config). [Alerts](alerts.md#on-call-schedules)
+
+Maintaining it: people join or leave a rotation in the schedule; holidays
+and swaps are overrides (anyone can take a shift over for themselves); a
+person who leaves the company is removed from every layer before their
+account is deleted (a schedule refuses unknown users). **Recent pages**
+shows anything not delivered ("no contact method", "nobody on call").
+
 ## Final verification
 
 All of these, before you report success:
@@ -612,3 +680,6 @@ cd /opt/vigil && docker compose down -v && cd / && rm -rf /opt/vigil
 - Do not switch runtime events on fleet-wide in one step.
 - Do not report success on "the service is active". The server's view
   (`/api/v1/agents`, a query that returns data) is what counts.
+- Do not switch on paging for every alert, or fire test alerts, on a
+  server people already rely on: pages reach real phones. Use **Send me a
+  test page** and a schedule with narrow matchers first.
