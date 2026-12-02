@@ -3,6 +3,7 @@
 // it on to a dashboard or to the alert rules.
 import { html, useState, useEffect, useRef, api, useLoad, Dialog, ErrorBox } from './lib.js';
 import { PanelEditor, slug } from './dashboards.js';
+import { Backtest } from './backtest.js';
 
 // Recent queries are kept in this browser only, per account: they are a
 // convenience for the person typing, not something to store for them.
@@ -276,6 +277,7 @@ function AlertDialog({ type, query, name, onClose, onDone }) {
           ${test.n > test.some.length && html`<div class="muted" style="font-size: 12px">and ${test.n - test.some.length} more</div>`}
           ${!logs && !op && custom === null && html`<div class="muted" style="font-size: 12.5px; margin-top: 6px">A query that always returns a value is always an alert. Give it a condition above.</div>`}`}
     </div>`)}
+    ${!logs && html`<${Backtest} expr=${expr} hold=${hold} />`}
     <div class="row" style="align-items: flex-end">
       <div class="field"><label>It has to last</label><select value=${hold} onChange=${e => setHold(e.target.value)}>${FOR.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></div>
       <div class="field"><label>Severity</label><select value=${severity} onChange=${e => setSeverity(e.target.value)}>

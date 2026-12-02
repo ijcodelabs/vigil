@@ -516,6 +516,7 @@ type RuleStatus struct {
 	Type           string            `json:"type"` // alerting or recording
 	Query          string            `json:"query"`
 	Duration       float64           `json:"duration"`
+	KeepFiringFor  float64           `json:"keepFiringFor,omitempty"`
 	Labels         map[string]string `json:"labels,omitempty"`
 	Annotations    map[string]string `json:"annotations,omitempty"`
 	Health         string            `json:"health"`
@@ -550,6 +551,7 @@ func (m *Manager) Status() []GroupStatus {
 		if rs.rule.Alert != "" {
 			st.Type, st.State = "alerting", "inactive"
 			st.Duration, st.Annotations = time.Duration(rs.rule.For).Seconds(), rs.rule.Annotations
+			st.KeepFiringFor = time.Duration(rs.rule.KeepFiringFor).Seconds()
 			for _, in := range rs.alerts {
 				if in.State == stateResolved {
 					continue

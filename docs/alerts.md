@@ -48,6 +48,41 @@ groups:
 
 Every series the expression returns is one alert, with that series' labels.
 
+### Backtest: how often would it have fired?
+
+Before you save a rule, find out how loud it would be. **Backtest** is on
+each metric alert in **Alerts → Rules**, and under the expression in
+Explore's alert form. It runs the expression over the last day, 3 days
+or 7 days, one evaluation per group interval, and replays the rule with
+the same code that runs it live: `for` and `keep_firing_for` count as
+they would. It shows:
+
+- how many times it would have fired, how many different alerts (label
+  sets) that was, and how long they fired in all;
+- how many times the condition was met but did not last for `for`: what
+  `for` kept quiet, so you can see what a shorter or longer `for` would
+  change;
+- when, on a strip over the range, and a list of each firing with its
+  labels, when it fired, how long it lasted and its highest value.
+
+In the dialog from the Rules tab you can change the expression and `for`
+and run it again; nothing is saved from there. Change the rule file to
+keep a change.
+
+Good to know:
+
+- Silences, maintenance windows and ignores are not taken into account:
+  it says when the rule would have fired, not who would have been told.
+- A week at a 30-second interval is more evaluations than the backtest
+  makes (at most 10,080); it then uses a longer step and says so, and
+  firings shorter than that step can be missed.
+- It reads what the metric store still has: nothing older than its
+  retention, and nothing from before a metric existed.
+- Log rules are not backtested yet: their `_time:5m` window moves with
+  each evaluation, which a range query over the log store does not give.
+- An expression that returns more than 2,000 series over the range is
+  refused; narrow it.
+
 ### Rules on logs
 
 A group with `type: logs` holds LogsQL. The query must end in `| stats …`;
