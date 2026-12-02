@@ -16,6 +16,11 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Rule backtest.** How often a metric alert rule would have fired over
+  the last 1, 3 or 7 days, replayed with the same `for` and
+  `keep_firing_for` as live: firings, how long, the highest value, and how
+  many times `for` kept it quiet. On every metric alert in Alerts → Rules
+  and in Explore's alert form; `POST /api/v1/rules/backtest`.
 - **Email from vigil.** A new Email page (admins) names the SMTP relay
   vigil sends its own mail through, with a test message. The relay's
   password is kept in your OpenBao or Vault: typed on the page, vigil

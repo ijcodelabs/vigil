@@ -3,6 +3,7 @@ import { Checkins } from './checkins.js';
 import { Maintenance } from './maintenance.js';
 import { StatusPage } from './statuspage.js';
 import { Oncall } from './oncall.js';
+import { BacktestDialog } from './backtest.js';
 
 const AM = '/alertmanager/api/v2';
 const fingerprint = labels => Object.entries(labels).sort().map(([k, v]) => k + '=' + v).join('\u0001');
@@ -67,6 +68,7 @@ function Active({ admin }) {
 function Rules({ admin }) {
   const { data, error, reload } = useLoad(() => api('/api/v1/rules'), [], 15000);
   const [editing, setEditing] = useState(false);
+  const [backtest, setBacktest] = useState(null); // { rule, interval }
   const groups = data ? data.data.groups : null;
   const state = r => r.health === 'err' ? html`<${Badge} kind="bad">error<//>`
     : r.type === 'recording' ? html`<${Badge} kind="info">recording<//>`
@@ -89,13 +91,15 @@ function Rules({ admin }) {
         <td><strong>${r.name}</strong>${r.duration > 0 && html`<span class="muted"> · for ${r.duration}s</span>`}
           <div class="mono muted" style="overflow-wrap: anywhere">${r.query}</div>
           ${r.lastError && html`<div class="error">${r.lastError}</div>`}</td>
-        <td class="muted" style="white-space: nowrap; text-align: right">${r.health === 'unknown' ? '' : 'checked ' + ago(r.lastEvaluation)}</td>
+        <td class="muted" style="white-space: nowrap; text-align: right">${r.health === 'unknown' ? '' : 'checked ' + ago(r.lastEvaluation)}
+          ${r.type === 'alerting' && g.type === 'metrics' && html`<div style="margin-top: 4px"><button class="small" title="How often it would have fired over the last days" onClick=${() => setBacktest({ rule: r, interval: g.interval })}>Backtest</button></div>`}</td>
       </tr>`)}</tbody></table></div>`)}
     ${editing && html`<${YamlEditor} title="Rule file"
       help="Saving replaces all rules. Every expression is run once against its store first; if anything is wrong, nothing changes and the reason is shown."
       load=${() => api('/api/v1/rules/config')} save=${text => api('/api/v1/rules/config', { method: 'PUT', body: text })}
       history="/api/v1/rules/config/versions"
-      onClose=${saved => { setEditing(false); if (saved) reload(); }} />`}`;
+      onClose=${saved => { setEditing(false); if (saved) reload(); }} />`}
+    ${backtest && html`<${BacktestDialog} rule=${backtest.rule} interval=${backtest.interval} onClose=${() => setBacktest(null)} />`}`;
 }
 
 // managedBy tells silences vigil keeps itself (for an ignore or a

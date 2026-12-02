@@ -54,6 +54,7 @@ API) and `GET` `POST /api/v1/traces/query` (LogsQL over spans); see
 |---|---|
 | `GET` `PUT /api/v1/rules/config` | the rule file (YAML). `PUT` replaces it; refused with the reason if invalid |
 | `GET /api/v1/rules` | groups, each rule's health and alerts |
+| `POST /api/v1/rules/backtest` | `{"expr", "for"?, "keep_firing_for"?, "interval"?, "hours"?}`: how often a metric alert rule would have fired over the last `hours` (1 to 168, default 72), one evaluation per `interval` (default `1m`): `firings` (labels, `pending`, `started`, `ended`, `lasted_seconds`, `peak`; newest first, at most 200), `total`, `alerts`, `blips` (met but not for `for`), `firing_seconds`, `firing_now`, `evaluations`, `step_seconds`, `coarse`, `series`; nothing is saved; viewer |
 | `GET /api/v1/rules/builtin` | the rules that come with vigil (YAML), as they are in the running version |
 | `GET /api/v1/alerts` | pending and firing alerts |
 | `GET` `PUT /api/v1/alerting/config` | the Alertmanager configuration (YAML); admin only |

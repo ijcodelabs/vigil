@@ -121,6 +121,7 @@ order:
 5. **Backtesting a rule**: how often it would have fired over the last
    days, before saving it. Cheap for vigil: the rule editor and Explore's
    alert form can run the expression as a range query.
+   Built 2026-12-02 for metric rules (state.md, "Rule backtest").
 6. **Status pages**, public or internal, from components and notices.
 7. **Security posture**: vulnerabilities from SBOMs, misconfigurations,
    code-scanning findings. vigil's inventory has the packages; matching

@@ -1985,6 +1985,27 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - The trial's page (16 components in four groups) lives with the
   deployment, not here.
 
+## Rule backtest (built 2026-12-02)
+
+- `POST /api/v1/rules/backtest` (viewer): one range query at the group's
+  interval over 1 to 168 hours, then `rules.Backtest` replays the rule
+  through `ruleState.update`, the code the manager runs, so `for`,
+  `keep_firing_for` and label clashes behave as live. Chosen over a copy
+  of the state machine so the two cannot drift apart.
+- At most 10,080 steps (a week at one minute); a longer range raises the
+  step and says `coarse`. At most 2,000 series; 200 firings listed.
+- Reports firings (labels, pending, started, ended, lasted, peak),
+  `blips` (met but not for `for`: what `for` kept quiet), totals.
+- UI: Backtest on each metric alert in Alerts → Rules (dialog where the
+  expression and `for` can be changed, nothing saved) and under the
+  expression in Explore's alert form. `RuleStatus` carries
+  `keepFiringFor` for it.
+- Not built: log rules (a `_time:5m` window slides per evaluation; a
+  stats range query over the log store gives fixed buckets instead),
+  silences, maintenance windows and ignores in the replay.
+- Checked against VictoriaMetrics in the Lima VM with three days of
+  synthetic data: counts for no `for`, 5m and 30m matched the pattern.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes
