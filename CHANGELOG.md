@@ -75,9 +75,6 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
   `CheckinMissed` (no run finished on time) and `CheckinFailed` (it
   reported a failure), each run's duration and the last 100 calls, and
   `vigil_checkin_state` for rules of your own.
-
-### Added
-
 - **Programs other than vigil-agent can be hosts of their own.** The
   protocol agents speak (enrol, metrics, logs, facts, TLS pinning) is
   documented for other programs: [Sending from your own software](docs/agent-protocol.md).

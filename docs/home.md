@@ -197,6 +197,23 @@ A draft belongs to the admin who made it and is removed after a day
 without changes, or when it is saved or discarded. What each request sent
 and got back, and where it was saved, is kept for 30 days.
 
+## The interface
+
+The buttons at the bottom of the sidebar:
+
+- **Theme** cycles through dark, light and **tempest** (teal on deep
+  navy, for a screen on the wall). Before you pick one, the interface
+  follows the system's light or dark setting.
+- **Collapse** folds the sidebar to its icons; hover over one for its
+  name. The sidebar stays in place while the page scrolls.
+- **Password** and **Sign out**; above them your name, role and the
+  server's version.
+
+Both choices are kept in the browser (`vigil-theme`, `vigil-sidebar` in
+local storage), so each browser remembers its own. On a phone the sidebar
+becomes a row of page links that scrolls sideways, and Collapse is
+hidden.
+
 ## Not here yet
 
 Views with variables or maps, views that answer from data ("summarise

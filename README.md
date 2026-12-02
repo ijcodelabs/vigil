@@ -172,7 +172,10 @@ large fleets. Expect rough edges, and please say what you find.
 
 - **Web interface**: Home, Dashboards, Explore (with saved queries),
   Services, Sessions, Alerts, Captures, Fleet, Users, Secrets, Email; admin and
-  viewer accounts.
+  viewer accounts. Three looks (dark, light and "tempest", teal on deep
+  navy) and a sidebar that folds to icons, both remembered per browser;
+  on a phone the pages are a row that scrolls sideways.
+  [Home](docs/home.md#the-interface)
 - **Secrets from your OpenBao or Vault**: vigil logs in with an AppRole of
   its own and reads the AI key from a KV mount, set up in the interface.
   [Secrets](docs/secrets.md)
