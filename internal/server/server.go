@@ -325,6 +325,7 @@ func (s *Server) Handler() http.Handler {
 	s.agentSessionRoutes(mux)
 	s.contactRoutes(mux)
 	s.verifyRoutes(mux)
+	s.releaseRoutes(mux)
 	s.spanCostRoutes(mux)
 	s.markerRoutes(mux)
 	s.identityRoutes(mux)

@@ -16,6 +16,14 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Release comparison.** A service's page has a Releases section: the
+  versions (`service.version`) seen in the time range, ordered by when
+  each was first seen, and the newest against the one before (or any two)
+  per endpoint: requests per second, failures, median and 95th
+  percentile, marked when worse or better beyond noise. Each version's
+  numbers come from its own spans, so side-by-side rollouts compare
+  fairly; no deploy time is assumed. The agent's span metrics carry the
+  new label `service_version`; `GET /api/v1/services/{name}/releases`.
 - **Rule backtest.** How often a metric alert rule would have fired over
   the last 1, 3 or 7 days, replayed with the same `for` and
   `keep_firing_for` as live: firings, how long, the highest value, and how

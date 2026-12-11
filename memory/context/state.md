@@ -2006,6 +2006,40 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
 
+## Release comparison (built 2026-12-11, branch svc/release-compare)
+
+- Agent (`internal/otlp/traces.go`): `traces_spans_total` and
+  `traces_span_duration_seconds_*` carry `service_version` from the
+  resource's `service.version` (only when set; the string only, cut to 60
+  characters). At most 8 versions per service at a time (`maxVersions`);
+  more become `(other)`, versions unseen for an hour make room. Calls,
+  model and token metrics do not carry it. Existing queries all aggregate
+  (`sum by`), so they are unchanged. Agent size +~0 (16.56 of 17 MB).
+- Server (`internal/server/releases.go`): `GET /api/v1/services/{name}/releases`
+  (viewer). A server route rather than PromQL in the page: the
+  per-version join, first-seen order and noise rules are shared by the
+  page, the API and agents; the queries are fixed and versions are
+  picked from the answers, never written into a query. One range query
+  (`sum by (service_version) (increase(...[step]))`, at most 720 points,
+  step ≥ 1m) gives first/last seen; six instant queries over the window
+  give requests, failures, p50/p95 per endpoint and version and for the
+  whole service.
+- No deploy time: versions ordered by first seen (ties: last seen, name);
+  default compares the newest with the one before. Rate is per second of
+  the version's own seen time. Noise rules: ≥ 20 requests each side;
+  failures ≥ 1 point, ×2 and two-proportion |z| ≥ 2; p50 ≥ 25 ms, p95 ≥
+  50 ms, both ×1.25 (reuses `compareUp`/`combine` from verify.go).
+- UI: `releases.js` (`Releases` component), mounted once on the service
+  page between "Depends on" and "Traces".
+- Checked against VictoriaMetrics in the Lima VM with synthetic
+  `reltest_` series for two overlapping versions (through a proxy that
+  renamed the metrics): counts, error shares, rates and first seen came
+  out exact; VictoriaMetrics' `increase` counts a new series from zero.
+- Not built: release markers on the charts (gaps.md item 9 is wary of
+  guessed deploys), per-version charts over time, versions in the
+  Services list, comparison of dependencies (`traces_service_calls_total`)
+  by version.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes

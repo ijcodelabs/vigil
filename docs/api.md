@@ -124,6 +124,27 @@ change, the verdict is `not enough data`. When less than the window has
 passed, both sides shrink to what has. Viewers and read-only tokens may
 ask. It is advice: nothing acts on it by itself.
 
+## Comparing releases
+
+| | |
+|---|---|
+| `GET /api/v1/services/shop-api/releases?from=1793500000&to=1793550000&a=1.4.2&b=1.5.0` | the service's versions (`service.version`) seen between `from` and `to` (Unix seconds; default the last 24 hours, 5 minutes to 31 days), and version `b` compared with `a`, for the whole service and each endpoint |
+
+Without `a` and `b`, `b` is the newest version and `a` the one before it.
+`versions` are ordered by when each was first seen (`first_seen`,
+`last_seen`, `before_window` when it was already running at `from`,
+`requests`, `errors`); `unversioned` counts requests from spans without a
+version. `total` and each of `endpoints` have `a` and `b` (`requests`,
+`rate` per second of the time that version was seen, `error_pct`, `p50`,
+`p95` in seconds; `null` when that version had no requests there), the
+verdicts `errors`, `p50` and `p95`, and a `verdict`: `worse`, `better`,
+`mixed`, `no change`, `not enough data` (fewer than `min_requests`, 20, on
+either side), `new` or `gone`. The answer's own `verdict` is the whole
+service's, made `worse` or `mixed` when an endpoint got worse. How a change
+counts as beyond noise is in [Services](apm.md#releases). Viewers and
+read-only tokens may ask; versions are picked from the answer and never
+written into a query.
+
 ## Markers
 
 | | |

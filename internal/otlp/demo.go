@@ -136,7 +136,7 @@ func DemoTrace(start time.Time) []*otlpwire.TraceRequest {
 	var out []*otlpwire.TraceRequest
 	for _, service := range order {
 		out = append(out, &otlpwire.TraceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
-			Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{kvs("service.name", service), kvs("service.namespace", "shop"),
+			Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{kvs("service.name", service), kvs("service.namespace", "shop"), kvs("service.version", "1.4.2"),
 				kvs("deployment.environment", "demo"), kvs("telemetry.sdk.language", "demo")}},
 			ScopeSpans: []*tracepb.ScopeSpans{{Scope: &commonpb.InstrumentationScope{Name: "vigil.tracegen"}, Spans: by[service]}},
 		}}})
