@@ -16,6 +16,16 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Anomaly rules.** `anomaly:` in place of `expr:` fires when a value is
+  unusual for this hour and weekday: more than `sensitivity` spreads from
+  the median of the same time over the last weeks, with a floor so flat
+  series stay quiet. It runs as an ordinary MetricsQL rule, so it
+  backtests like one. Also in Explore's alert form;
+  `POST /api/v1/rules/anomaly`.
+- **Composite rules.** A `type: composite` group combines other alerts'
+  firing states with `and`, `and not` and `or`, matching on shared labels
+  or `on(...)` / `ignoring(...)`, with its own `for` and
+  `keep_firing_for`. Unknown names and circles are refused on save.
 - **Rule backtest.** How often a metric alert rule would have fired over
   the last 1, 3 or 7 days, replayed with the same `for` and
   `keep_firing_for` as live: firings, how long, the highest value, and how

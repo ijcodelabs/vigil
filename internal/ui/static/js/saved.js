@@ -209,46 +209,61 @@ function AlertDialog({ type, query, name, onClose, onDone }) {
   const [hold, setHold] = useState(logs ? '' : '5m'); // a log rule already looks at a stretch of time
   const [severity, setSeverity] = useState('warning');
   const [summary, setSummary] = useState('');
+  // Anomaly mode: no threshold; the rule fires when the value is unusual for
+  // the hour and weekday (anomaly: in the rule file). null when off.
+  const [anom, setAnom] = useState(null);
+  const [anomExpr, setAnomExpr] = useState(''); // the expression the server makes of it
   const [test, setTest] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
   // What the controls above the expression make of the query.
   const simple = /^[A-Za-z_:][\w:]*(\{[^{}]*\})?$/.test(query);
-  const built = !logs ? (op && value !== '' ? `${simple ? query : `(${query})`} ${op} ${value}` : query)
+  const built = !logs ? (anom ? query : op && value !== '' ? `${simple ? query : `(${query})`} ${op} ${value}` : query)
     : stats ? (/(^|\s)_time:/.test(query) ? query : `_time:${win} ${query}`)
     : `_time:${win} ${query} | stats count() as lines | filter lines:>${lines || 0}`;
   const expr = custom ?? built;
   const mine = (groups || []).filter(g => g.type === type);
   const inGroup = group ?? (mine[0] ? mine[0].name : logs ? 'log-alerts' : 'alerts');
+  const anomaly = anom && { expr, sensitivity: +anom.sensitivity, direction: anom.direction };
+  const run = anom ? anomExpr : expr; // what the rule runs, to test and backtest
+
+  useEffect(() => {
+    if (!anom) return setAnomExpr('');
+    let live = true;
+    const timer = setTimeout(() => api('/api/v1/rules/anomaly', { method: 'POST', body: anomaly })
+      .then(r => live && setAnomExpr(r.expr), e => live && setTest({ error: e.message })), 400);
+    return () => { live = false; clearTimeout(timer); };
+  }, [anom && JSON.stringify(anomaly)]);
 
   // Run it as the rule would be run, to show what it would do right now.
   useEffect(() => {
     let live = true;
     const timer = setTimeout(async () => {
-      if (!expr.trim()) return setTest(null);
+      if (!run.trim()) return setTest(null);
       const form = o => ({ method: 'POST', body: new URLSearchParams(o) });
       try {
         const r = logs ? await api('/api/v1/logs/stats_query', form({ query: expr, time: Date.now() / 1000 }))
-          : await api('/api/v1/query', form({ query: expr }));
+          : await api('/api/v1/query', form({ query: run }));
         const rows = Array.isArray(r.data.result) && r.data.resultType !== 'scalar' ? r.data.result : [];
         if (live) setTest({ n: rows.length, some: rows.slice(0, 4).map(s => ({
           labels: Object.entries(s.metric || {}).filter(([k]) => k !== '__name__').sort().map(([k, v]) => `${k}="${v}"`).join(', '), value: s.value[1] })) });
       } catch (e) { if (live) setTest({ error: e.message }); }
     }, 500);
     return () => { live = false; clearTimeout(timer); };
-  }, [expr]);
+  }, [run]);
 
   const submit = async e => {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      await api('/api/v1/rules/config/alerts', { method: 'POST', body: { group: inGroup, type, alert: alert_, expr, for: hold, severity, summary } });
+      await api('/api/v1/rules/config/alerts', { method: 'POST', body: { group: inGroup, type, alert: alert_, ...(anom ? { anomaly } : { expr }), for: hold, severity, summary } });
       onDone({ alert: alert_.trim(), group: inGroup });
     } catch (err) { setError(err.message); setBusy(false); }
   };
   const yaml = [`- alert: ${alert_ || '…'}`,
-    expr.includes('\n') ? '  expr: |\n' + expr.split('\n').map(l => '    ' + l).join('\n') : `  expr: ${yamlQuote(expr)}`,
+    anom ? `  anomaly:\n    expr: ${yamlQuote(expr)}\n    sensitivity: ${anom.sensitivity}\n    direction: ${anom.direction}`
+    : expr.includes('\n') ? '  expr: |\n' + expr.split('\n').map(l => '    ' + l).join('\n') : `  expr: ${yamlQuote(expr)}`,
     hold && `  for: ${hold}`, severity && `  labels: {severity: ${severity}}`,
     summary && `  annotations:\n    summary: ${yamlQuote(summary)}`].filter(Boolean).join('\n');
 
@@ -260,14 +275,24 @@ function AlertDialog({ type, query, name, onClose, onDone }) {
         <input required maxlength="100" list="rule-groups" value=${inGroup} onInput=${e => setGroup(e.target.value)} />
         <datalist id="rule-groups">${mine.map(g => html`<option value=${g.name} />`)}</datalist></div>
     </div>
-    ${custom === null && (!logs ? html`<div class="row" style="margin-bottom: 12px"><span>Alert when the value</span>
+    ${!logs && html`<label class="row" style="margin-bottom: 8px; gap: 6px"><input type="checkbox" checked=${!!anom}
+        onChange=${e => setAnom(e.target.checked ? { sensitivity: '3', direction: 'both' } : null)} />
+      Alert when the value is unusual for the hour and weekday, without a threshold</label>
+      ${anom && html`<div class="row" style="margin-bottom: 12px"><span>Unusual means</span>
+        <select aria-label="Direction" value=${anom.direction} onChange=${e => setAnom({ ...anom, direction: e.target.value })}>
+          ${[['both', 'higher or lower'], ['up', 'higher'], ['down', 'lower']].map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>
+        <span>than the same hour of the last 4 weeks by more than</span>
+        <select aria-label="Sensitivity" value=${anom.sensitivity} onChange=${e => setAnom({ ...anom, sensitivity: e.target.value })}>
+          ${[['2', '2 spreads (more alerts)'], ['3', '3 spreads'], ['4', '4 spreads'], ['5', '5 spreads (fewer alerts)']].map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>
+        <span class="muted" style="font-size: 12.5px">Needs weeks of history; smooth the query (a rate over 5m or more).</span></div>`}`}
+    ${custom === null && !anom && (!logs ? html`<div class="row" style="margin-bottom: 12px"><span>Alert when the value</span>
         <select aria-label="Condition" value=${op} onChange=${e => setOp(e.target.value)}>${OPS.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>
         ${op && html`<input type="number" step="any" required aria-label="Threshold" value=${value} onInput=${e => setValue(e.target.value)} style="width: 120px" />`}</div>`
       : html`<div class="row" style="margin-bottom: 12px">
         ${stats ? html`<span>Alert for every row the query returns, looking at the last</span>` : html`<span>Alert when more than</span>
           <input type="number" min="0" required aria-label="Lines" value=${lines} onInput=${e => setLines(e.target.value)} style="width: 100px" /><span>lines match in the last</span>`}
         <select aria-label="Window" value=${win} onChange=${e => setWin(e.target.value)} disabled=${stats && /(^|\s)_time:/.test(query)}>${WINDOWS.map(w => html`<option value=${w}>${w}</option>`)}</select></div>`)}
-    <div class="field"><label>Expression: every ${logs ? 'row' : 'series'} it returns is one alert
+    <div class="field"><label>${anom ? 'Query watched: every series it returns is one alert' : `Expression: every ${logs ? 'row' : 'series'} it returns is one alert`}
         ${custom !== null && html` · <button type="button" class="link" onClick=${() => setCustom(null)}>start again from the query</button>`}</label>
       <textarea rows="3" spellcheck="false" required aria-label="Expression" value=${expr} onInput=${e => setCustom(e.target.value)}></textarea></div>
     ${test && (test.error ? html`<div class="error">${test.error}</div>` : html`<div class="panel" style="margin: 0 0 12px">
@@ -275,9 +300,9 @@ function AlertDialog({ type, query, name, onClose, onDone }) {
         : html`Right now it returns <strong>${test.n}</strong> ${logs ? 'row' : 'series'}${test.n > 1 ? (logs ? 's' : '') : ''}: ${test.n > 1 ? 'each would be an alert' : 'it would be an alert'}${hold ? `, once it has lasted ${hold}` : ''}.
           ${test.some.map(s => html`<div class="mono" style="font-size: 12px; overflow-wrap: anywhere">${s.labels || '(no labels)'} <span class="muted">= ${s.value}</span></div>`)}
           ${test.n > test.some.length && html`<div class="muted" style="font-size: 12px">and ${test.n - test.some.length} more</div>`}
-          ${!logs && !op && custom === null && html`<div class="muted" style="font-size: 12.5px; margin-top: 6px">A query that always returns a value is always an alert. Give it a condition above.</div>`}`}
+          ${!logs && !op && !anom && custom === null && html`<div class="muted" style="font-size: 12.5px; margin-top: 6px">A query that always returns a value is always an alert. Give it a condition above.</div>`}`}
     </div>`)}
-    ${!logs && html`<${Backtest} expr=${expr} hold=${hold} />`}
+    ${!logs && run && html`<${Backtest} expr=${run} hold=${hold} />`}
     <div class="row" style="align-items: flex-end">
       <div class="field"><label>It has to last</label><select value=${hold} onChange=${e => setHold(e.target.value)}>${FOR.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></div>
       <div class="field"><label>Severity</label><select value=${severity} onChange=${e => setSeverity(e.target.value)}>

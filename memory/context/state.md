@@ -2006,6 +2006,47 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
 
+## Composite and anomaly rules (built 2026-12-11, branch alerts/composite-anomaly)
+
+- Anomaly: `anomaly: {expr, weeks, sensitivity, direction, min_spread,
+  min_value}` on an alert in a metrics group. `rules.Parse` turns it into
+  a MetricsQL `WITH (...)` expression in `Rule.Expr`
+  (`internal/rules/anomaly.go`): the weeks as `label_replace((q) offset
+  Nw, "anomaly_week", ...)` joined with `or` (a missing week drops only
+  itself), baseline = `quantile without (anomaly_week) (0.5, ...)`,
+  spread = 1.4826 × MAD, floored at 5% of |baseline| and `min_spread`;
+  fires on deviation > sensitivity × spread, needs half the weeks (>= 2).
+  Chosen over engine code so Status, backtest and calibration work on
+  it unchanged. Median/MAD over mean/stddev: one bad week does not move
+  it. The user query comes first in WITH so the names cannot shadow its
+  metrics. Uses MetricsQL (`WITH`, `offset` on a subexpression): VM only.
+- `POST /api/v1/rules/anomaly` (viewer) returns the expression;
+  `POST /api/v1/rules/config/alerts` takes `anomaly` and writes an
+  `anomaly:` block. Explore's AlertDialog has a checkbox (sensitivity,
+  direction; weeks fixed at 4 there) and tests/backtests the generated
+  expression.
+- Composite: `type: composite` groups (`internal/rules/composite.go`),
+  grammar `or` > `and` / `and not` > names and parentheses, optional
+  `on(...)` / `ignoring(...)` after the operator. Sets of firing
+  instances (pending ignored), labels without alertname/alertstate/
+  severity; default matching = labels both carry must agree. Evaluated
+  from the manager's current states (`ruleState.lookup`, one lock at a
+  time), in dependency order within a group (`evalOrder`); across groups
+  up to one interval behind. Circles refused by `Parse` and `Apply`;
+  unknown names refused on save against the full set (built-in,
+  integration, SLO groups: `Server.withServerRules`, split out of
+  `applyRules`), and an error on the rule at run time (an integration
+  removed later).
+- Checked against VictoriaMetrics in the Lima VM with five weeks of
+  synthetic `anomtest_requests` (5-minute samples, daily curve + noise,
+  a spike, a drop, a flat series, a 3-day-old series): the spike and the
+  drop fire, the flat and new ones do not. Backtest over 72h with
+  `min_spread: 0` also fired a few times at night troughs (noise at
+  low values); `min_spread: 5` left only the real two. Composites ran on
+  a local server against the same data with the expected results.
+- Not built: composite backtest; a choice of mean/stddev; weeks in the
+  form; per-hour smoothing across neighbouring hours.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes

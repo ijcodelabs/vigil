@@ -124,6 +124,10 @@ large fleets. Expect rough edges, and please say what you find.
 - **Backtest a rule** before you save it: how often it would have fired
   over the last 1 to 7 days, how long, and what its `for` kept quiet.
   [Alerts](docs/alerts.md#backtest-how-often-would-it-have-fired)
+- **Anomaly rules** without a threshold: fire when a value is unusual for
+  this hour and weekday, against the weeks before. **Composite rules**:
+  alerts made of other alerts (`DiskAlmostFull and not MaintenanceRunning`).
+  [Alerts](docs/alerts.md#anomaly-rules-unusual-for-this-hour-and-weekday)
 - Alertmanager inside for routing, contacts and silences, and a message to
   the contacts when someone silences an alert.
 - **Contacts you can check**: whether each one's messages get through and

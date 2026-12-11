@@ -1,7 +1,9 @@
 // Package rules evaluates alerting and recording rules against the metric
-// and log stores. The file format is Prometheus' rule-file format, with two
-// additions: a group may set `type: logs` to make its expressions LogsQL,
-// and `store: history` to write what it records to the long-term store.
+// and log stores. The file format is Prometheus' rule-file format, with
+// these additions: a group may set `type: logs` to make its expressions
+// LogsQL, `type: composite` to combine other alerts (composite.go), and
+// `store: history` to write what it records to the long-term store; an
+// alert may say `anomaly:` in place of `expr:` (anomaly.go).
 package rules
 
 import (
@@ -23,6 +25,9 @@ const (
 
 	TypeMetrics = "metrics"
 	TypeLogs    = "logs"
+	// TypeComposite groups hold alerts whose expressions combine other
+	// alerts' states (composite.go), not queries.
+	TypeComposite = "composite"
 	// StoreHistory is the long-term metric store: rollups kept for years,
 	// next to the main store's short retention. Groups that write there
 	// still query the main store.
@@ -36,7 +41,7 @@ type File struct {
 
 type Group struct {
 	Name     string            `yaml:"name"`
-	Type     string            `yaml:"type"` // metrics (default) or logs
+	Type     string            `yaml:"type"` // metrics (default), logs or composite
 	Interval model.Duration    `yaml:"interval"`
 	Labels   map[string]string `yaml:"labels"`
 	Store    string            `yaml:"store,omitempty"` // "" (the main store) or history
@@ -60,6 +65,12 @@ type Rule struct {
 	KeepFiringFor model.Duration    `yaml:"keep_firing_for"`
 	Labels        map[string]string `yaml:"labels"`
 	Annotations   map[string]string `yaml:"annotations"`
+	// Anomaly, in a metrics group, stands in for Expr: Parse writes the
+	// expression it makes into Expr.
+	Anomaly *Anomaly `yaml:"anomaly,omitempty"`
+
+	// composite is Expr parsed, in a composite group.
+	composite *cnode
 }
 
 func (g *Group) interval() time.Duration {
@@ -103,9 +114,9 @@ func Parse(text string) (*File, error) {
 		switch g.Type {
 		case "":
 			g.Type = TypeMetrics
-		case TypeMetrics, TypeLogs:
+		case TypeMetrics, TypeLogs, TypeComposite:
 		default:
-			return nil, fmt.Errorf("group %q: type must be %q or %q", g.Name, TypeMetrics, TypeLogs)
+			return nil, fmt.Errorf("group %q: type must be %q, %q or %q", g.Name, TypeMetrics, TypeLogs, TypeComposite)
 		}
 		if err := checkLabels(g.Labels); err != nil {
 			return nil, fmt.Errorf("group %q: %w", g.Name, err)
@@ -131,11 +142,35 @@ func Parse(text string) (*File, error) {
 			if g.Store != "" && r.Alert != "" {
 				return nil, fmt.Errorf("%s: a group with a store records only", where)
 			}
+			if r.Anomaly != nil {
+				switch {
+				case r.Alert == "":
+					return nil, fmt.Errorf("%s: anomaly is for alerts, not recording rules", where)
+				case g.Type != TypeMetrics:
+					return nil, fmt.Errorf("%s: anomaly takes a metrics group", where)
+				case r.Expr != "":
+					return nil, fmt.Errorf("%s: set expr or anomaly, not both; the expression goes under anomaly", where)
+				}
+				if err := r.Anomaly.Check(); err != nil {
+					return nil, fmt.Errorf("%s: %w", where, err)
+				}
+				r.Expr = r.Anomaly.Expression()
+			}
 			if r.Expr == "" {
 				return nil, fmt.Errorf("%s: expr is required", where)
 			}
 			if err := checkLabels(r.Labels); err != nil {
 				return nil, fmt.Errorf("%s: %w", where, err)
+			}
+			if g.Type == TypeComposite {
+				if r.Record != "" {
+					return nil, fmt.Errorf("%s: a composite group holds alerts only", where)
+				}
+				c, err := parseComposite(r.Expr)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", where, err)
+				}
+				r.composite = c
 			}
 			if r.Record != "" {
 				if !model.LegacyValidation.IsValidMetricName(r.Record) {
@@ -154,6 +189,9 @@ func Parse(text string) (*File, error) {
 				}
 			}
 		}
+	}
+	if err := checkCycles(f); err != nil {
+		return nil, err
 	}
 	return f, nil
 }
