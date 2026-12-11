@@ -116,6 +116,8 @@ read events and traces.
 | ClaudeCodeOverBudget | a person's use cost more than the budget in 24 hours | `daily_budget` (50 USD) |
 | ClaudeCodeRunawaySession | one session cost more than this in 15 minutes | `runaway_usd` (5 USD) |
 | ClaudeCodeApiErrors | more API errors than this from one machine in 5 minutes | `error_burst` (10) |
+| ClaudeCodeWaitingOnYou | a session has waited on its owner this many minutes (see [Live state](#live-state)) | `waiting_minutes` (10) |
+| ClaudeCodeSessionCostOutlier | a session that is still going has cost this many times the 95th percentile of whole sessions of the last 30 days (see [Unusual sessions](#unusual-sessions)) | `outlier_factor` (2) |
 
 Parameters are given where the integration is switched on, for example
 `ai_module_claude: {daily_budget: "20"}`. The rules run once for the whole
@@ -136,7 +138,8 @@ The `person` picker narrows everything to one person.
 The Sessions page (in the menu while an AI module is switched on) lists
 the sessions of the shown time: person, machine, prompts, API calls,
 tokens, cost, the share spent by subagents, how long it ran and API
-errors. Most recent or most expensive first, for everyone or one person.
+errors. Most recent or most expensive first, for everyone or one person,
+all sessions or only the unusual ones (see [Unusual sessions](#unusual-sessions)).
 
 A session's page shows its cost split by who spent it (the main
 conversation, each subagent, small helper calls such as the session
@@ -148,6 +151,44 @@ subagents and errors. Prompt text, tool input and replies show only when
 Claude Code is set to send them (see above). Where traces are kept, a
 prompt links to its trace, with subagents nested under the tool call that
 started them.
+
+## Unusual sessions
+
+The Sessions page marks sessions that are far above the usual, compared
+with every Claude Code session of the last 30 days that made an API call.
+A session is **unusual** in a measure when it is above the 95th percentile
+of those sessions and at least twice their median; how many times the
+median it is shows as "times the usual". The measures are cost, tokens,
+API calls, tool calls, prompts and length (first to last API call). The
+second condition keeps a tight spread, where every session costs about
+the same, from marking its top 5%. With fewer than 20 sessions in the 30
+days nothing is called unusual: there is no usual to compare with.
+
+- **Unusual sessions**, above the list: the unusual sessions of the shown
+  time, the most unusual first, what each is unusual in (for example
+  "cost $12.00, 10× the usual $1.20") and whether it is still going
+  (an API call in the last 15 minutes). Click one to open it.
+- In the list, an **unusual** badge with the largest multiple (hover for
+  the measures), and **Only unusual** to show just those.
+- A session's page says in what it is unusual, if it is.
+
+The 30 days come from Claude Code's events in the log store, so they are
+only as long as logs are kept: with 14 days of logs, the usual is that of
+14 days. The server reads them at most every 10 minutes. API:
+`GET /api/v1/sessions/outliers`.
+
+**A session whose cost runs away.** Every minute while a session is
+going, the server writes its cost so far as
+`vigil_ai_session_cost_usd{tool, agent, session_id, user_email}` and the
+95th percentile of the cost of whole sessions of the last 30 days as
+`vigil_ai_session_cost_p95_usd{tool}`. `ClaudeCodeSessionCostOutlier`
+fires when a session's cost so far is more than `outlier_factor` (default
+2) times that percentile; the alert's value is the multiple. It names
+the person, the machine and the session, so it can be stopped while it
+runs. A rule of your own can compare the same two metrics differently, or
+with a fixed budget: `vigil_ai_session_cost_usd{tool="claude_code"} > 20`.
+`ClaudeCodeRunawaySession` stays the check on how fast a session spends
+(`runaway_usd` in 15 minutes), and needs no history.
 
 ## Audit trail: who ran what, where
 

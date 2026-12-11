@@ -2006,6 +2006,35 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
 
+## Unusual Claude Code sessions (built 2026-12-11, branch ai/outliers)
+
+- `internal/server/sessionoutliers.go`: per session over 30 days of
+  Claude Code events (LogsQL stats over `api_request`, plus counts of
+  `tool_result` and `user_prompt`): cost, tokens, API calls, tool calls,
+  prompts, length. Unusual in a measure = above the p95 and at least 2x
+  the median ("times the usual" = value / median). Fewer than 20 sessions:
+  nothing is unusual. The read is cached 10 minutes.
+  `GET /api/v1/sessions/outliers?from&to&days`.
+- From the logs, not metrics, because `session_id` is dropped from Claude
+  Code's metrics on purpose. So the window is as long as log retention
+  (14 days in the test VM).
+- Every minute while a session is going (an API call in the last 15 min),
+  the server writes `vigil_ai_session_cost_usd{tool, agent, session_id,
+  user_email}` and `vigil_ai_session_cost_p95_usd{tool}`; rule
+  `ClaudeCodeSessionCostOutlier` in `ai_module_claude` (ratio >
+  `outlier_factor`, default 2). Same pattern as ClaudeCodeWaitingOnYou.
+  The 30-day read runs only while a session is going.
+- Sessions page: "Unusual sessions" panel, an "unusual Nx" badge, an
+  "Only unusual" filter; a session's page says in what it is unusual.
+- Verified against the test VM with synthetic sessions
+  (`service="claude-code-outliertest"`, session ids `outliertest*`): the
+  API listed the costly, long and running ones; the server's writes (marked
+  `outliertest="1"` through a proxy) were in VictoriaMetrics and the rule's
+  expression gave the expected ratio there.
+- Not built: comparing within a person or project only (all sessions are
+  one population), a session's cost so far beyond 24 hours (the live read
+  covers a day), anything for tools other than Claude Code.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes

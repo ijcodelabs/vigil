@@ -16,6 +16,14 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Unusual Claude Code sessions.** The Sessions page marks sessions far
+  above the usual of the last 30 days (above the 95th percentile and at
+  least twice the median) in cost, tokens, API calls, tool calls, prompts
+  or length, with how many times the usual they are: an "Unusual sessions"
+  panel, a badge in the list and an "Only unusual" filter;
+  `GET /api/v1/sessions/outliers`. `ClaudeCodeSessionCostOutlier`
+  (`ai_module_claude`, parameter `outlier_factor`, 2) warns when a session
+  that is still going has cost that many times the 95th percentile.
 - **Rule backtest.** How often a metric alert rule would have fired over
   the last 1, 3 or 7 days, replayed with the same `for` and
   `keep_firing_for` as live: firings, how long, the highest value, and how

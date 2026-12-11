@@ -32,6 +32,27 @@ function who(e) {
   return s.replaceAll('_', ' ');
 }
 
+// Unusual sessions: the server compares each session with the Claude Code
+// sessions of the last 30 days (GET /api/v1/sessions/outliers) and names
+// the measures in which it is above the 95th percentile and at least twice
+// the median.
+const MEASURES = {
+  cost_usd: ['cost', v => usd(v)], tokens: ['tokens', v => fmtNum(v)], api_calls: ['API calls', v => fmtNum(v)],
+  tool_calls: ['tool calls', v => fmtNum(v)], prompts: ['prompts', v => fmtNum(v)], duration_seconds: ['length', v => fmtUnit(v, 'seconds')],
+};
+const times = t => (t >= 10 ? Math.round(t) : t.toFixed(1)) + '×';
+// unusualText says in what a session is unusual, e.g. "cost $12.00, 10× the usual $1.20".
+function unusualText(o) {
+  return o.measures.map(m => {
+    const [name, f] = MEASURES[m.measure] || [m.measure, fmtNum];
+    return `${name} ${f(m.value)}` + (m.times ? `, ${times(m.times)} the usual ${f(m.median)}` : `, above 95% of sessions (${f(m.p95)})`);
+  }).join('; ');
+}
+function UnusualBadge({ o }) {
+  if (!o) return null;
+  return html`<span title=${unusualText(o)}><${Badge} kind="warn">unusual${o.times ? ' ' + times(o.times) : ''}<//></span>`;
+}
+
 function RangePicker({ range, setRange }) {
   return html`<${TimeRange} range=${range} setRange=${setRange} />`;
 }
@@ -48,7 +69,15 @@ function SessionList({ params }) {
   const [range, setRange, win] = useRange(p);
   const [person, setPerson] = useState(params.get('person') || '');
   const [order, setOrder] = useState(params.get('order') || 'recent');
-  useEffect(() => { setParams(['sessions'], { ...rangeParams(range), ...(person ? { person } : {}), ...(order !== 'recent' ? { order } : {}) }); }, [range, person, order]);
+  const [only, setOnly] = useState(params.get('only') || '');
+  useEffect(() => {
+    setParams(['sessions'], { ...rangeParams(range), ...(person ? { person } : {}), ...(order !== 'recent' ? { order } : {}), ...(only ? { only } : {}) });
+  }, [range, person, order, only]);
+  const { data: unusual, error: unusualError } = useLoad(() => {
+    const [from, to] = win();
+    return api('/api/v1/sessions/outliers?' + new URLSearchParams({ from: Math.floor(from), to: Math.ceil(to) }));
+  }, [range], 60000);
+  const outliers = useMemo(() => new Map((unusual?.outliers || []).map(o => [o.session_id, o])), [unusual]);
 
   const { data, error } = useLoad(async () => {
     const [from, to] = win();
@@ -71,9 +100,9 @@ function SessionList({ params }) {
 
   const people = useMemo(() => [...new Set((data || []).map(s => s.person).filter(Boolean))].sort(), [data]);
   const shown = useMemo(() => {
-    const rows = (data || []).filter(s => !person || s.person === person);
+    const rows = (data || []).filter(s => (!person || s.person === person) && (only !== 'unusual' || outliers.has(s.id)));
     return order === 'cost' ? [...rows].sort((a, b) => b.usd - a.usd) : rows;
-  }, [data, person, order]);
+  }, [data, person, order, only, outliers]);
   const total = shown.reduce((t, s) => t + s.usd, 0);
   const open = s => {
     const from = Math.floor(Date.parse(s.started) / 1000) - 300, to = Math.ceil(Date.parse(s.last) / 1000) + 300;
@@ -86,10 +115,13 @@ function SessionList({ params }) {
         <option value="">Everyone</option>${people.map(x => html`<option value=${x}>${x}</option>`)}</select>`}
       <select aria-label="Order" value=${order} onChange=${e => setOrder(e.target.value)}>
         <option value="recent">Most recent first</option><option value="cost">Most expensive first</option></select>
+      <select aria-label="Which sessions" value=${only} onChange=${e => setOnly(e.target.value)}>
+        <option value="">All sessions</option><option value="unusual">Only unusual</option></select>
       <${RangePicker} range=${range} setRange=${setRange} />
       <a class="btn" href="/docs/claude-code" target="_blank" rel="noopener">Help</a></div>
     <${ErrorBox} error=${error} />
     <${LiveNow} />
+    <${Unusual} data=${unusual} error=${unusualError} person=${person} open=${open} />
     ${data && shown.length > 0 && html`<p class="muted">${shown.length} sessions, ${usd(total)} at API prices.</p>`}
     <div class="panel flush">${!data ? html`<div class="empty">Loading…</div>` : shown.length === 0
       ? html`<div class="empty">No sessions in this time range. Claude Code reports to the agent on its machine once the
@@ -106,9 +138,26 @@ function SessionList({ params }) {
           <td class="num"><strong>${usd(s.usd)}</strong></td>
           <td class="num">${s.sub > 0 ? Math.round((100 * s.sub) / s.usd) + '%' : '–'}</td>
           <td class="muted">${secs(s.started, s.last)}</td>
-          <td>${s.errors > 0 && html`<${Badge} kind="warn">${s.errors} API errors<//>`}</td></tr>`)}</tbody></table>`}</div>
+          <td><${UnusualBadge} o=${outliers.get(s.id)} />${s.errors > 0 && html` <${Badge} kind="warn">${s.errors} API errors<//>`}</td></tr>`)}</tbody></table>`}</div>
     <p class="muted">Cost is what Claude Code computes at API prices; on a subscription it is what the same use would cost through the API.
       Sessions that made no API call in the shown time are not listed.</p>`;
+}
+
+// Unusual sessions of the shown time, the most unusual first; nothing when
+// there are none (or too few sessions to say what is usual).
+function Unusual({ data, error, person, open }) {
+  if (error) return html`<${ErrorBox} error=${'Unusual sessions: ' + error} />`;
+  const list = (data?.outliers || []).filter(o => !person || o.user_email === person);
+  if (!data || list.length === 0) return null;
+  const b = data.baseline;
+  const row = o => ({ id: o.session_id, started: o.started, last: o.last });
+  return html`<div class="panel flush" style="margin-bottom: 14px"><h2 style="padding: 14px 16px 0">Unusual sessions
+      <span class="muted" style="font-weight: normal; font-size: 13px"> · against ${b.sessions} sessions of the last ${b.days} days</span></h2>
+    <table><thead><tr><th>Last active</th><th>Person</th><th>Machine</th><th style="text-align: right">Times the usual</th><th>Unusual in</th><th></th></tr></thead>
+      <tbody>${list.map(o => html`<tr class="click" onClick=${() => open(row(o))}>
+        <td style="white-space: nowrap">${new Date(o.last).toLocaleString()}</td><td>${o.user_email || ''}</td><td class="muted">${o.agent}</td>
+        <td class="num"><strong>${o.times ? times(o.times) : '–'}</strong></td><td>${unusualText(o)}</td>
+        <td>${o.running && html`<${Badge} kind="info">still going<//>`}</td></tr>`)}</tbody></table></div>`;
 }
 
 // Live now: which sessions work, wait on their owner or sit idle, on every
@@ -161,6 +210,11 @@ function SessionView({ id, params }) {
     // share a millisecond (hook lines have none).
     return rows.sort((a, b) => Date.parse(a._time) - Date.parse(b._time) || num(a.event_sequence) - num(b.event_sequence));
   }, [range, id], 30000);
+  const { data: unusual } = useLoad(() => {
+    const [from, to] = win();
+    return api('/api/v1/sessions/outliers?' + new URLSearchParams({ from: Math.floor(from), to: Math.ceil(to) }));
+  }, [range], 60000);
+  const outlier = (unusual?.outliers || []).find(o => o.session_id === id);
 
   const view = useMemo(() => {
     if (!events || events.length === 0) return null;
@@ -225,6 +279,7 @@ function SessionView({ id, params }) {
         <section class="panel tile" style="grid-column: span 2; height: 110px"><header><h2>${t}</h2></header>
           <div class="tile-body"><div class="stat">${v}</div></div></section>`)}
     </div>
+    ${outlier && html`<p><${UnusualBadge} o=${outlier} /> Far above the usual of ${unusual.baseline.sessions} sessions of the last ${unusual.baseline.days} days: ${unusualText(outlier)}.</p>`}
     <p class="muted">${view.person} on ${view.agent} (${view.service})${view.osUser ? ` · account ${view.osUser}` : ''}${view.cwd ? ` · in ${view.cwd}` : ''} · ${new Date(view.start).toLocaleString()} · ${view.models.join(', ')}</p>
 
     <h2 class="section">Who spent it</h2>

@@ -146,7 +146,9 @@ large fleets. Expect rough edges, and please say what you find.
   and subagent; a **Sessions** page shows each session's prompts and cost;
   `vigil-agent claude-hook` keeps an audit trail of what it ran and what was
   refused, and shows which sessions on which machines are working, idle or
-  waiting on you, with an alert when one has waited too long.
+  waiting on you, with an alert when one has waited too long. Sessions far
+  above the usual in cost or length are marked, with an alert when a
+  session that is still going runs far past it.
   [Claude Code](docs/claude-code.md)
 - **Applications that call language models**: their OpenTelemetry spans are
   counted by model and priced with the prices you give.
