@@ -2,7 +2,7 @@ module github.com/ijcodelabs/vigil
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 // Plain TCP, not Multipath TCP, which Go uses by default since 1.24: the
 // listeners do not need it, and it has been a kernel attack path.
@@ -24,8 +24,8 @@ require (
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.opentelemetry.io/proto/otlp v1.11.1
-	golang.org/x/crypto v0.59.0
-	golang.org/x/net v0.63.0
+	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.50.0
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1

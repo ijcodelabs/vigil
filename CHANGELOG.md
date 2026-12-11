@@ -252,6 +252,9 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Security
 
+- Built with **Go 1.27.5**, which fixes GO-2026-7037, -7038, -7039, -7049
+  and -7052 in `net/http`, `encoding/json` and `mime/multipart`, code the
+  server, agent and relay use; `golang.org/x/net` 0.64.0 fixes GO-2026-7051.
 - **A cap on the different series one agent writes** (`limits.series_per_hour`,
   per agent under `limits.agents`). Off for vigil-agents unless set; 10 000
   an hour for programs that report another kind

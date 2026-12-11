@@ -59,5 +59,5 @@ release-notes:
 CONTAINER ?= podman
 .PHONY: bpf
 bpf:
-	$(CONTAINER) run --rm -v $(CURDIR):/src -w /src docker.io/library/golang:1.27.4@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c sh -c \
+	$(CONTAINER) run --rm -v $(CURDIR):/src -w /src docker.io/library/golang:1.27.5@sha256:136941523eae697a27517a6ecc060bdb3638096779dc6159a0760eb4f784a0cd sh -c \
 		'apt-get update -qq && apt-get install -y -qq clang llvm libbpf-dev >/dev/null && go generate ./internal/events/'
