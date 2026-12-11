@@ -805,8 +805,9 @@ Steps 2 and 3 of the Foundations build order in direction.md.
   provider accepted; sealed: reported down with OpenBao's reason, the key
   still served from memory; after a restart while sealed the key is
   missing (documented); unsealed: recovered by itself.
-- Not built: writing values from vigil, the receivers' tokens from the
-  store, a server audit log entry for the changes (only the server log).
+- Not built: writing values from vigil (since built for the SMTP password
+  and the contacts' secrets), the receivers' tokens from the store (built
+  2026-12-11, see below), a server audit log entry for the changes (only the server log).
 - On the trial since 2026-10-25: the key is read from an OpenBao that was
   already there, over a network shared with vigil's server only; Explain on
   a log line ran there against the real API (about 3,200 tokens, 2.5 cents,
@@ -1838,7 +1839,7 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - The test checks nothing internal (labels, matchers, alert names) reaches
   the public page or JSON.
 - Decided by default while the owner was away: internal unless switched
-  public; email subscriptions not built (need an SMTP account; asked).
+  public; email subscriptions came later (built 2026-12-11, below).
 - UI: Alerts → Status page. A test quirk to remember: scripting input and
   Save in one tick saves the old text (the handler is from the previous
   render); not a user-facing bug.
@@ -2027,11 +2028,454 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
   tokens for the API/CLI, roles granted for a time.
 - Tested against the fake provider only; no real provider registration
   yet (the trial's provider has no client and no groups for vigil).
+## Alert batch: conditions and calibration (built 2026-12-11, branch alerts/batch)
+
+- Explore's alert form (`saved.js`, `metricExpr`) has a kind of
+  condition: the value, against last week (`Q > k * (Q offset 1w)`,
+  `<`, or `abs(...)` for either way), no data (`absent_over_time`, a
+  subquery `[w:]` for anything but a bare selector) and a series that
+  stops (`present_over_time(Q[6h]) unless present_over_time(Q[w])`).
+  MetricsQL takes `offset` and subqueries after any expression. Log rules
+  got "fewer than": `stats count()` returns a row with 0 when nothing
+  matches, so "fewer than 1" fires on silence. All checked against
+  VictoriaMetrics and VictoriaLogs in the Lima VM.
+- Calibration (`calibration.go`, `calibration.js`, Alerts → Calibration):
+  one range query of `ALERTS` (step 1m up to 7d, coarser for 30d, at
+  most 20,000 series), per alert a timeline of pending/firing, then per
+  rule firings, flaps (< 5m, only counted at a 1m step, verdict only for
+  metric rules), blips, share, median, last firing, and verdicts. Rules
+  come from the manager, so built-in ones are included.
+- Not built: whether a firing was acknowledged or silenced (incidents
+  have that), and suggestions with numbers (e.g. "a `for` of 10m would
+  have kept 8 of 12 quiet"), which a backtest per rule could give.
+## Live tail keeps going (built 2026-12-11, branch logs/tail-keepalive)
+
+- Cause: asked for gzip (browsers always ask, and the reverse proxy passed
+  it on), VictoriaLogs' tail sends nothing, not even headers, until a line
+  matches. And the server's 10-minute WriteTimeout ended every tail.
+- `logtail.go`: `/api/v1/logs/tail` streams the store's tail itself, asks
+  for `identity`, lifts the write deadline (ResponseController), sends
+  `\n` after 15 s quiet, ends after an hour. `/select/logsql/tail` (for
+  Grafana) gets the same without the empty lines.
+- Page (`explore.js`): reconnects with backoff 1 s to 30 s, `start_offset`
+  = time since the last line + 5 s (at most 5 min), skips lines it has by
+  `_time`/`_stream_id`/`_msg`. The store's tail skips lines that arrive
+  late with older times (agents' queues after a server restart), so 20 s
+  after a reconnect it queries the gap and merges what was missed.
+- Checked in the Lima VM: a quiet tail stays open with keep-alives; across
+  a vigil-server restart, lines from before, during and after all showed,
+  once each.
+## Apdex and endpoint impact (built 2026-12-11, branch svc/apdex)
+
+- `GET /api/v1/apdex` (`internal/server/apdex.go`): Apdex per service over
+  `start`..`end`, or with `?service=` that service and each of its request
+  operations (server and consumer spans) with Apdex, rate, errors, average,
+  time spent and impact (share of the service's duration sum), sorted by
+  impact. Two queries for all services, four for one; none depends on T, so
+  every service is scored with its own T from the same answers.
+- Satisfied/tolerating come from `traces_span_duration_seconds_bucket`
+  with `status="ok"` only, the total from `traces_spans_total` (all
+  statuses): failed requests are frustrated. T or 4T between bucket bounds
+  is interpolated linearly (as histogram_quantile does) and flagged
+  `interpolated`; 25 ms, 250 ms and 2.5 s are exact. Default T 500 ms.
+- T per service: `apdex_ms` in `service_info` (new column), set with the
+  owner fields (PUT replaces all four; 1..7500 ms so 4T stays within 30 s).
+- UI (`services.js`): Apdex column in the Services list, score + band +
+  counts above the operations table, Impact (bar + %) and Apdex columns,
+  sorted by impact (click Per second / Impact to switch), Apdex T in the
+  owner form.
+- Checked against VictoriaMetrics with synthetic `apdextest_` series (the
+  same queries with the prefix put in): numbers as worked out by hand.
+- Not built: T per operation, Apdex over time (a chart), Apdex in SLOs or
+  alert rules.
+## Unusual Claude Code sessions (built 2026-12-11, branch ai/outliers)
+
+- `internal/server/sessionoutliers.go`: per session over 30 days of
+  Claude Code events (LogsQL stats over `api_request`, plus counts of
+  `tool_result` and `user_prompt`): cost, tokens, API calls, tool calls,
+  prompts, length. Unusual in a measure = above the p95 and at least 2x
+  the median ("times the usual" = value / median). Fewer than 20 sessions:
+  nothing is unusual. The read is cached 10 minutes.
+  `GET /api/v1/sessions/outliers?from&to&days`.
+- From the logs, not metrics, because `session_id` is dropped from Claude
+  Code's metrics on purpose. So the window is as long as log retention
+  (14 days in the test VM).
+- Every minute while a session is going (an API call in the last 15 min),
+  the server writes `vigil_ai_session_cost_usd{tool, agent, session_id,
+  user_email}` and `vigil_ai_session_cost_p95_usd{tool}`; rule
+  `ClaudeCodeSessionCostOutlier` in `ai_module_claude` (ratio >
+  `outlier_factor`, default 2). Same pattern as ClaudeCodeWaitingOnYou.
+  The 30-day read runs only while a session is going.
+- Sessions page: "Unusual sessions" panel, an "unusual Nx" badge, an
+  "Only unusual" filter; a session's page says in what it is unusual.
+- Verified against the test VM with synthetic sessions
+  (`service="claude-code-outliertest"`, session ids `outliertest*`): the
+  API listed the costly, long and running ones; the server's writes (marked
+  `outliertest="1"` through a proxy) were in VictoriaMetrics and the rule's
+  expression gave the expected ratio there.
+- Not built: comparing within a person or project only (all sessions are
+  one population), a session's cost so far beyond 24 hours (the live read
+  covers a day), anything for tools other than Claude Code.
+## Status page email subscriptions (built 2026-12-11, branch status/subscriptions)
+
+- `internal/server/statussubs.go`. Form at the bottom of `/status` (email,
+  optional components), offered only when the page is public, the Email
+  settings exist and `external_url` is set. Decided: an internal page
+  offers no form and sends nothing (its readers are signed in; a mail
+  would carry its state to an unchecked address); subscribers are kept.
+- Double opt-in without storing the unconfirmed: the confirmation link
+  carries address + components (signed, 48 h; key in setting
+  `status_mail_key`, separate from the ack key so one token kind cannot
+  pass for the other). `signLink`/`readLink` are now shared with the ack
+  links. GET on a link shows a button, POST acts (scanners fetch links);
+  unsubscribe links never expire and take RFC 8058 one-click POSTs.
+- `statusMailLoop` (30 s) compares the public `statusView` (no copy of the
+  state logic) with what subscribers last heard (setting
+  `status_mail_seen`; the first look and every look while internal only
+  record). Mailed: to outage/degraded, back to operational from those,
+  notices new or with more updates. Hold 2 min (a blip that undoes itself
+  is not mailed; changes in the window share one mail), at least 5 min
+  between update mails. Internal components never mailed.
+- Tables `status_subscribers` (confirmed only; cap 5,000) and
+  `status_mail_outbox` (retries 1 m, 5 m, 15 m, 1 h, 3 h, then dropped and
+  logged). A subscribe kicks the loop to send the confirmation at once.
+- Limits: 10 subscribes/hour per client address (429), 3 confirmations a
+  day per address and 300/hour in all (silently not sent: same answer),
+  so nobody learns whether an address is subscribed. Logs mask addresses.
+- `mail.Message.Headers` (validated; compose's own headers refused) for
+  `List-Unsubscribe` and `List-Unsubscribe-Post`.
+- UI: Alerts → Status page → Email subscribers (admins): count, queued,
+  last error, Remove. Test `statussubs_test.go` with the fake relay;
+  checked locally with a Python fake relay and a real alert end to end.
+- Not built: a per-subscriber language or digest choice, changing one's
+  components without subscribing again (subscribing again replaces them),
+  bounce handling, mails for maintenance windows.
+## Alert contacts' secrets from the secret store (built 2026-12-11, branch alerts/contact-secrets)
+
+Steps 3-5 of "Contacts: secrets from the store, tests, history" in
+direction.md, in one change.
+- Syntax: any field Alertmanager types as secret (`Secret`, `SecretURL`,
+  `SecretTemplateURL`, found by reflection over `config.Config`, so per
+  struct: a Slack `api_url` is secret, a Telegram one is not) can be
+  written `<field>_secret: path#field`. `internal/alerting/secretrefs.go`:
+  `SecretFields` (location such as `receivers/0/telegram_configs/0/bot_token`,
+  receiver, integration, index, line, ref), `Resolve` (values into a
+  yaml.v3 copy; an integration without a value is left out, a global field
+  dropped; text without references returned untouched), `SetSecretRef`
+  (edits only the one line, verified by reading the token back; block
+  scalars, tags and anchors refused).
+- Server (`contactsecrets.go`): values in memory only (`contactSecrets`);
+  `applyAlerting` strict on save (fresh reads, refuses missing; 409 with no
+  store), lenient at start and in the reload. `startContacts`: a config
+  that does not build with what was read runs with all referencing
+  integrations left out rather than stopping the server. `refreshContacts`
+  from `vaultLoop` each minute: fresh `OpenBao.Read` (new, past the cache,
+  fails with the store), re-apply only when a value changed; a value that
+  breaks the config is not applied. Errors have the values replaced by
+  `<secret>`. Gauges `vigil_contact_secrets_unreadable` (store answered,
+  secret not given) and `vigil_contact_integrations_left_out`; built-in
+  alerts ContactSecretUnreadable and ContactLeftOut. Test and Who would be
+  told resolve unsaved text too. Store removal refused while referenced.
+- `GET/PUT /api/v1/alerting/secrets` (admin; PUT asks the password, takes
+  the config's digest): move / write / choose, default ref
+  `alerts/<receiver>#<integration>_<field>`; `Store.SaveDocumentScrubbed`
+  replaces a moved value in every kept version (`secure_delete` on, WAL
+  truncated), unless the text still holds it elsewhere or it is under 8
+  characters.
+- UI: Alerts → Contacts & routing → Secrets in contacts (table, Move to
+  the store… / Change… dialog like Email's), YAML editor help mentions the
+  syntax.
+- Verified: unit tests (fields by type, resolve, left out, one-line edits,
+  refused forms), `OpenBao.Read`, a server test with a fake OpenBao and a
+  webhook sink (move, history and every data file without the value,
+  status shows `<secret>`, rotation, store down, restart while down,
+  write, choose, dangling refused, removal refused). By hand against a
+  local Vault dev server and the test VM's stores: move of a webhook URL
+  and a Telegram token, test sends with the store's values, rotation
+  picked up by the next tick, sealed + restart → both left out and the
+  gauge at 2, unsealed → put back within a minute. Not looked at in a
+  browser yet.
+- Not built: a form for common contacts (step 6), keeping values across a
+  restart while the store is down (by design), an audit log entry beyond
+  the server log, backups made before a move keep the value.
+## Error tracking (built 2026-12-11, branch errors/tracking)
+
+Item 4 of gaps.md's second comparison.
+
+- `internal/errtrack`: pure parsing and fingerprints. `Parse` reads Go
+  panics (first goroutine only), Python tracebacks (chained: all frames,
+  the last exception's type), JVM stacks (`at x.y(Z.java:1)`, `Caused by`
+  as a frame) and JavaScript stacks (`at fn (file:l:c)`). Frames are the
+  function and the file's base name with all digits, addresses and bundle
+  hashes taken out; recursion repeats collapse. The fingerprint is a hash
+  of service + language + type + frames; without a stack, service + type +
+  `Template(first line)` (uuids, hex, numbers, quoted values, paths, URLs,
+  e-mails replaced). The message never counts when there is a stack.
+- `internal/server/errors.go`: `errorLoop` every minute reads, per origin
+  (logs; traces when `storage.traces_url` is set), the window from its
+  saved position to now − 30 s (first pass 1 h back, after a stop at most
+  24 h) with `| sort by (_time) | limit max_lines`; a full page means a
+  burst: the rest of the window is counted (`stats count()`) as skipped
+  and passed over, so the scan never falls behind. Error lines: `level`
+  matching err/error/fatal/crit/critical/alert/emerg/panic/severe in any
+  case, or no level and a panic/traceback/`\n  at` frame in `_msg`;
+  `source=security` left out; `error_tracking.filter` appended. OTLP
+  records' `exception_type/_message/_stacktrace` fields are used when
+  present. Spans: `status_code:2` rows, any field ending in
+  `exception.type/.message/.stacktrace` (not checked against a real
+  VictoriaTraces: none reachable; field naming assumed from the suffix).
+- Tables `error_issues` (one row per fingerprint, status open/resolved/
+  ignored, status_at/by, regressions, regressed_at, first/last release
+  from `service.version`/`version`/`release`/`app_version`, last example
+  capped at 8 KiB, the Explore query), `error_counts` (issue × hour, 14
+  days), `error_scan` (position per origin, written in the same
+  transaction as the counts). At most 10,000 issues; past that counted
+  as overflow.
+- Service = first of service, app, container, pod, unit, identifier, else
+  the agent; part of the fingerprint, so one error in two services is two
+  issues.
+- Secrets and e-mails are masked (`outboundMask`) before parsing, so title,
+  example and query never hold one; the query's linePattern turns the
+  masks back into `\S+` so it still matches the stored lines.
+- Regression: a resolved issue with a line whose `_time` is after the
+  resolution (not merely read after it) opens again, `regressions++`,
+  and `ErrorIssueBack` goes to Alertmanager via `am.Send` like detections
+  (labels alertname, severity, source=errors, service, issue, agent;
+  ends by itself after 10 min, so once). `ErrorIssueNew` only with
+  `error_tracking.alert_new`. Ignored issues count, never alert. A status
+  change by hand clears the regression flag.
+- API: `GET /api/v1/errors` (filters status/service/q, sort, 24 hourly
+  counts per issue, scan state), `GET /api/v1/errors/{id}` (48 h, 14 d),
+  `POST /api/v1/errors/{id}/status` (admin). UI: top-level Errors page
+  (`errors.js`), list with bar sparklines and an issue view with Resolve /
+  Ignore / Reopen and "Its lines in Explore".
+- Checked against the test VM's VictoriaLogs with synthetic lines
+  (`errtrack_test=1`, apps `errtrack-*`) and a local server with
+  `filter: errtrack_test:=1`: 6 error lines of 7 found (the info one not),
+  4 issues (Python ×2 and Go ×2 grouped across values and paths), each
+  issue's query found its lines; resolve + a new line → reopened,
+  regression, one `ErrorIssueBack` in Alertmanager; ignored issue counted,
+  no alert. The VM's real lines have no error-level lines at all.
+- Not built: source maps, merging issues by hand, comments, per-agent
+  counts, reading errors from ingest instead of the store, issues on
+  Home or in incidents, trace exceptions checked for real.
+## OTLP JSON in and out, which fields exist (built 2026-12-11, branch otlp/json-attributes)
+
+- `internal/otlpjson`: the OTLP/JSON encoding of the three export
+  requests on top of protojson (`UseEnumNumbers`, then the ids rewritten
+  base64 → hex through a generic JSON walk; reading does the reverse and
+  also takes base64 ids, told apart by length, and one request per line).
+  No hand-written structs: the proto types are already a dependency.
+  Conversions: stored log rows → logs request (`FromLogRows`), range
+  result → gauges (`FromSeries`), metrics request → series
+  (`SeriesOf`), Jaeger trace ⇄ traces request (`FromJaeger`/`ToJaeger`,
+  OpenTelemetry's Jaeger names: `span.kind`, `otel.status_code`,
+  `otel.scope.name`, `error`, `w3c.tracestate`). Round trips tested
+  against the specification's examples and the Claude Code fixtures.
+- Server (`internal/server/otlpjson.go`): `POST /api/v1/otlp/export/logs`
+  (the interface sends the rows it has), `…/export/metrics` (the server
+  runs the range query, `rangeMatrix`), `GET …/export/traces/{id}` (the
+  trace store's Jaeger API, the same answer the waterfall draws; LogsQL
+  rows would carry more but their field names were not verifiable without
+  a trace store), `POST /api/v1/otlp/import` (10 MB, viewer, stores
+  nothing). Built on the server so the browser holds no OTLP mapping and
+  the import shows names as the receiver would store them: logs through
+  `otlp.LogEntries` (a wrapper of the receiver's `convertLogs`, in
+  `internal/otlp/view.go`), plus `vigil.agent` back to `agent`.
+- Import into the stores is not built: it would bypass the agent (no
+  agent id, limits, emitter stamping); a person who wants that can send the
+  file to an agent's OTLP endpoint.
+- `POST /api/v1/attributes/logs` and `/spans`: `field_names` for the
+  counts, then per field (40 most common, 6 at a time)
+  `<query> | filter "f":* | top 5 by ("f")` for the values (`field_values`
+  with a limit gives an arbitrary subset, and `top` without the filter
+  counts the empty value first). Type guessed from the top values.
+- UI: Explore → Logs **Fields** and **Download as OTLP JSON** (lines
+  shown; an opened line), Metrics **Labels** (from the result, in the
+  browser; a click adds a matcher only to a single selector) and
+  **Download as OTLP JSON**, a new tab **Open a file** (drop zone; lines,
+  chart, waterfalls; local filter/exclude). Services: **Attributes** above
+  the traces list (values not clickable: the list has no free query), and
+  **Download as OTLP JSON** on a trace. `traceModel`/`Waterfall` split out
+  of `TraceView` for the file view.
+- Checked against the VM's VictoriaLogs and VictoriaMetrics with
+  `otlpjsontest` data: fields and values on 20 synthetic lines and on 24 h
+  of real lines (40 fields listed, 1 more), log and metric export, the
+  exported files opened again. Not checked: anything with a trace store
+  (export of a real trace, span attributes), and the interface in a
+  browser.
+## Reports by email and share links (built 2026-12-11, branch reports/email-share)
+
+- `internal/mail`: a message may carry `HTML`; it is then
+  multipart/alternative (text, then HTML), both quoted-printable so long
+  generated lines stay under SMTP's 998. Plain mail is unchanged.
+- `reportdata.go`: the server runs a dashboard's panels itself (what
+  `dashboards.js` `run` does): variables filled (empty = `.*`),
+  `$__range`, metrics/history/logs, instant and range queries; maps are
+  skipped (admin-only in vigil). `reportrender.go` + `report.html`: one
+  html/template, inline styles and tables, for both the email and the
+  share page; `fmtUnit`/`fmtNum` ported from lib.js; a text sparkline per
+  series (no chart images: the repo has no renderer and mail programs drop
+  SVG); the share page adds a server-drawn SVG line chart (top 10 series by
+  mean). Plain-text part made from the same view.
+- Schedules (`reports.go`, admins): table `report_schedules` (doc JSON +
+  `last_slot`, `tries`, `failed_at`, `last_sent`, `last_error`). Dashboard
+  (range 1h-30d, fixed variable values) or SLA report (last_month,
+  this_month, last_quarter through `sloReport`). Daily / weekly on a
+  weekday / monthly on the 1st, at an hour in an IANA zone; due times are
+  worked out per local day (`nextRun`), so DST keeps the local hour, a
+  skipped hour is moved on by Go's rules, a doubled hour sends once.
+  `reportLoop` every minute: the latest passed due time is sent once
+  (missed ones are not replayed); a failure is retried after 10 min, 3
+  tries, then the due time is given up. An edit or pause/resume counts due
+  times from now. Send now and Preview (`/preview`, CSP like the status
+  page) do not move due times. Up to 20 recipients, 200 schedules.
+- Share links (`shares.go`, admins): `vsh_` + 32 random bytes base64url,
+  only SHA-256 in `dashboard_shares`; expiry 1/7/30/90 days (no "never"),
+  DELETE removes. `/share/{token}` is a server-drawn page without script
+  (CSP `default-src 'none'`, no-referrer, noindex, no-store): the stored
+  panel queries of that dashboard with the link's fixed variables and
+  range (relative, with a 60 s meta refresh, or fixed); URL parameters are
+  ignored; the token is no credential for `/api/v1`. 30 views a minute per
+  link (429), the page cached 30 s per link, `last_used`/`uses` recorded.
+  Expired, removed, unknown and deleted-dashboard all give the same 404.
+  The share shows the dashboard as it is now (later panel edits show).
+- UI: dashboard header Email… and Share… (admins), SLA report page Email
+  regularly…, Email page lists all schedules and links (`reports.js`).
+- Checked against the VM's VictoriaMetrics/VictoriaLogs: Hosts,
+  Containers, Logs and security sent through a local fake relay, all
+  panels read; the share page drew 6 charts; the token was in no data
+  file. SLA mail only checked with no SLOs on the VM (rows by unit test).
+- Not built: chart images in mail; viewers making schedules for
+  themselves; a per-link choice of variable values for the visitor;
+  monthly on a day other than the 1st; share links to the SLA report.
+  `created_by` is "admin-token" when made with the admin token.
+## Release comparison (built 2026-12-11, branch svc/release-compare)
+
+- Agent (`internal/otlp/traces.go`): `traces_spans_total` and
+  `traces_span_duration_seconds_*` carry `service_version` from the
+  resource's `service.version` (only when set; the string only, cut to 60
+  characters). At most 8 versions per service at a time (`maxVersions`);
+  more become `(other)`, versions unseen for an hour make room. Calls,
+  model and token metrics do not carry it. Existing queries all aggregate
+  (`sum by`), so they are unchanged. Agent size +~0 (16.56 of 17 MB).
+- Server (`internal/server/releases.go`): `GET /api/v1/services/{name}/releases`
+  (viewer). A server route rather than PromQL in the page: the
+  per-version join, first-seen order and noise rules are shared by the
+  page, the API and agents; the queries are fixed and versions are
+  picked from the answers, never written into a query. One range query
+  (`sum by (service_version) (increase(...[step]))`, at most 720 points,
+  step ≥ 1m) gives first/last seen; six instant queries over the window
+  give requests, failures, p50/p95 per endpoint and version and for the
+  whole service.
+- No deploy time: versions ordered by first seen (ties: last seen, name);
+  default compares the newest with the one before. Rate is per second of
+  the version's own seen time. Noise rules: ≥ 20 requests each side;
+  failures ≥ 1 point, ×2 and two-proportion |z| ≥ 2; p50 ≥ 25 ms, p95 ≥
+  50 ms, both ×1.25 (reuses `compareUp`/`combine` from verify.go).
+- UI: `releases.js` (`Releases` component), mounted once on the service
+  page between "Depends on" and "Traces".
+- Checked against VictoriaMetrics in the Lima VM with synthetic
+  `reltest_` series for two overlapping versions (through a proxy that
+  renamed the metrics): counts, error shares, rates and first seen came
+  out exact; VictoriaMetrics' `increase` counts a new series from zero.
+- Not built: release markers on the charts (gaps.md item 9 is wary of
+  guessed deploys), per-version charts over time, versions in the
+  Services list, comparison of dependencies (`traces_service_calls_total`)
+  by version.
+## Composite and anomaly rules (built 2026-12-11, branch alerts/composite-anomaly)
+
+- Anomaly: `anomaly: {expr, weeks, sensitivity, direction, min_spread,
+  min_value}` on an alert in a metrics group. `rules.Parse` turns it into
+  a MetricsQL `WITH (...)` expression in `Rule.Expr`
+  (`internal/rules/anomaly.go`): the weeks as `label_replace((q) offset
+  Nw, "anomaly_week", ...)` joined with `or` (a missing week drops only
+  itself), baseline = `quantile without (anomaly_week) (0.5, ...)`,
+  spread = 1.4826 × MAD, floored at 5% of |baseline| and `min_spread`;
+  fires on deviation > sensitivity × spread, needs half the weeks (>= 2).
+  Chosen over engine code so Status, backtest and calibration work on
+  it unchanged. Median/MAD over mean/stddev: one bad week does not move
+  it. The user query comes first in WITH so the names cannot shadow its
+  metrics. Uses MetricsQL (`WITH`, `offset` on a subexpression): VM only.
+- `POST /api/v1/rules/anomaly` (viewer) returns the expression;
+  `POST /api/v1/rules/config/alerts` takes `anomaly` and writes an
+  `anomaly:` block. Explore's AlertDialog has a checkbox (sensitivity,
+  direction; weeks fixed at 4 there) and tests/backtests the generated
+  expression.
+- Composite: `type: composite` groups (`internal/rules/composite.go`),
+  grammar `or` > `and` / `and not` > names and parentheses, optional
+  `on(...)` / `ignoring(...)` after the operator. Sets of firing
+  instances (pending ignored), labels without alertname/alertstate/
+  severity; default matching = labels both carry must agree. Evaluated
+  from the manager's current states (`ruleState.lookup`, one lock at a
+  time), in dependency order within a group (`evalOrder`); across groups
+  up to one interval behind. Circles refused by `Parse` and `Apply`;
+  unknown names refused on save against the full set (built-in,
+  integration, SLO groups: `Server.withServerRules`, split out of
+  `applyRules`), and an error on the rule at run time (an integration
+  removed later).
+- Checked against VictoriaMetrics in the Lima VM with five weeks of
+  synthetic `anomtest_requests` (5-minute samples, daily curve + noise,
+  a spike, a drop, a flat series, a 3-day-old series): the spike and the
+  drop fire, the flat and new ones do not. Backtest over 72h with
+  `min_spread: 0` also fired a few times at night troughs (noise at
+  low values); `min_spread: 5` left only the real two. Composites ran on
+  a local server against the same data with the expected results.
+- Not built: composite backtest; a choice of mean/stddev; weeks in the
+  form; per-hour smoothing across neighbouring hours.
+## Entities and verdicts on security incidents (built 2026-12-11, branch security/entities-verdicts)
+
+- `internal/entities`: a rule names its entities in the annotation
+  `entities` (`ip=ssh_from, user=ssh_user, host=agent`); the field is a
+  label, else an annotation. Types ip, user, host, email, url, file, hash;
+  `Normalize` (IPs parsed, port and IPv4-mapping dropped, loopback left
+  out). `rules.Parse` refuses an unknown type. An annotation was chosen
+  over a rule field: the rule-file format stays Prometheus', and the value
+  travels with the alert to the incident without the rule manager knowing.
+- Filled in: the sshd rules and Portun's SshLoginNotThroughPortunJump (ip,
+  user, host), PortunEventsFromUnknownSource (host); detections get
+  `host=agent, ip=addr, file=path` with `addr`/`path` annotations of the
+  latest event (the alert is per rule and place, so the incident keeps
+  every value seen across 15 s passes; two events in one pass keep one).
+- Security incident = kind security (detection) or label
+  `category: security` (added to the sshd rules and Portun's break-glass,
+  unknown-source and not-through-Jump rules). A label rather than reusing
+  `source=security`, which means "runtime detection" to the evidence
+  bundle and the log ingest. Adding it re-keys those alerts' incidents once.
+- `internal/incidents`: table `incident_entities` (filled on every Sync,
+  pruned with incidents), `Related` (shared entity, other began within 7
+  days of this one's start..end; most shared first; at most 200 read, 50
+  returned), `WithEntity`. Verdict columns on `incidents` plus table
+  `incident_verdicts` (one row per incident, kept 400 days, so 90-day
+  rates outlive the 30-day incidents); `SetVerdict` (security only, open
+  or resolved, replaces, "verdict" event), `VerdictRates` (per alertname:
+  real / false_alarm / benign, rates, unjudged from kept incidents),
+  `NeedVerdict`.
+- Server (`entities.go`): `GET /api/v1/entities/{type}?value&days`
+  (incidents + per source a stats query and up to 50 lines: ssh by
+  `ssh_from`/`ssh_user`/agent under sshd's unit, proxy by `client` and
+  401/403/429 as refused, detections by `addr`/`path`/agent; email and
+  hash by phrase), `POST /api/v1/incidents/{id}/verdict`,
+  `GET /api/v1/rules/verdicts?days`; `GET /api/v1/incidents/{id}` adds
+  `entities` and `related`; the briefing adds `need_verdict` (7 days).
+- UI (`security.js`): hidden page `#/entity/<type>/<value>`; in the
+  incident dialog a Verdict panel and "Related by entity"; Home lists
+  closed security incidents waiting for a verdict; a sortable false-alarm
+  table (30/90 days) on Captures and at the top of Alerts → Rules, and
+  "n of m false alarms" per rule; Explore links entity fields.
+- Checked: unit tests (entities, linking window, verdicts and rates, API
+  against a fake log store); the entity queries against the VM's
+  VictoriaLogs with synthetic lines (`enttest="1"`) and its real sshd
+  lines, and a local server with two test log rules: incidents linked,
+  verdicts and rates as expected. Not checked in a browser.
+- Not built: entities from detections' user (only uid is known), a WAF of
+  its own (proxy refusals stand in), linking shown on Home's list itself,
+  rates as metrics.
 
 ## Next
 
-- Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes
-  status page email subscriptions possible; not built. On-call steps 1-3
+- Incidents: items 1-7 merged (2026-11-29). Status page email
+  subscriptions built 2026-12-11 (branch status/subscriptions). On-call steps 1-3
   (schedules, paging, escalation) merged 2026-12-01; calls/SMS later (an
   own PBX/WebRTC idea in gaps.md).
 - Foundations, build order in `direction.md`: step 1 on paper (data

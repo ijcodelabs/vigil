@@ -103,6 +103,7 @@ func (s *Server) alertingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/rules/config/groups", s.viewer(s.handleRuleGroups))
 	mux.HandleFunc("POST /api/v1/rules/config/alerts", s.admin(s.addAlert))
 	mux.HandleFunc("POST /api/v1/rules/backtest", s.viewer(s.handleBacktest))
+	mux.HandleFunc("GET /api/v1/rules/calibration", s.viewer(s.handleCalibration))
 	mux.HandleFunc("GET /api/v1/rules/builtin", s.viewer(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
 		io.WriteString(w, builtinRules)

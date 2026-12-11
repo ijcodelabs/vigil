@@ -124,6 +124,11 @@ large fleets. Expect rough edges, and please say what you find.
 - **Backtest a rule** before you save it: how often it would have fired
   over the last 1 to 7 days, how long, and what its `for` kept quiet.
   [Alerts](docs/alerts.md#backtest-how-often-would-it-have-fired)
+- **Calibration**: which rules are noisy, flapping, always firing, failing
+  or never fired, from what really happened over the last 1 to 30 days.
+  [Alerts](docs/alerts.md#calibration-which-rules-need-a-look)
+- Alerts made from a query can compare with **the same time last week**,
+  or fire when **data stops arriving**, for one series or all of it.
 - Alertmanager inside for routing, contacts and silences, and a message to
   the contacts when someone silences an alert.
 - **Contacts you can check**: whether each one's messages get through and

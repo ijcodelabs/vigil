@@ -4,15 +4,16 @@ import { Maintenance } from './maintenance.js';
 import { StatusPage } from './statuspage.js';
 import { Oncall } from './oncall.js';
 import { BacktestDialog } from './backtest.js';
+import { Calibration } from './calibration.js';
 
 const AM = '/alertmanager/api/v2';
 const fingerprint = labels => Object.entries(labels).sort().map(([k, v]) => k + '=' + v).join('\u0001');
 
 export function Alerts({ route, admin }) {
-  const tabs = [['active', 'Alerts'], ['rules', 'Rules'], ['silences', 'Silences'], ['maintenance', 'Maintenance'], ['checkins', 'Check-ins'], ['oncall', 'On-call'], ['status', 'Status page']];
+  const tabs = [['active', 'Alerts'], ['rules', 'Rules'], ['calibration', 'Calibration'], ['silences', 'Silences'], ['maintenance', 'Maintenance'], ['checkins', 'Check-ins'], ['oncall', 'On-call'], ['status', 'Status page']];
   if (admin) tabs.push(['contacts', 'Contacts & routing']);
   const tab = tabs.some(t => t[0] === route.parts[1]) ? route.parts[1] : 'active';
-  const View = { active: Active, rules: Rules, silences: Silences, maintenance: Maintenance, checkins: Checkins, oncall: Oncall, status: StatusPage, contacts: Contacts }[tab];
+  const View = { active: Active, rules: Rules, calibration: Calibration, silences: Silences, maintenance: Maintenance, checkins: Checkins, oncall: Oncall, status: StatusPage, contacts: Contacts }[tab];
   return html`
     <div class="head"><h1>Alerts</h1><span class="spacer"></span>
       <a class="btn" href="/docs/alerts" target="_blank" rel="noopener">Help</a></div>

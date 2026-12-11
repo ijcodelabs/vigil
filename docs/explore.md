@@ -48,9 +48,21 @@ apply`; see [Fleet](fleet.md#keeping-profiles-in-git). Those are marked
   dashboard, or a new one, and the panel is added at its end. A LogsQL
   query without `| stats` becomes a panel of log lines, one with it a
   table.
-- **Alert rules…** makes an alert of it. For PromQL, say when it should
-  alert ("is above 90"); for LogsQL, how many matching lines in how long.
-  The expression that results can be edited, and the dialog runs it as
+- **Alert rules…** makes an alert of it. For PromQL, choose what to
+  alert on:
+  - **the value**: "is above 90";
+  - **against the same time last week**: rises, falls or changes by more
+    than a percentage, each series compared with itself a week ago
+    (`offset 1w`). A series that did not exist a week ago is not compared;
+  - **no data at all** for some minutes: one alert when the query returns
+    nothing, such as a job that stopped sending (`absent_over_time`);
+  - **a series stops arriving**: one alert per series that was there in the
+    last 6 hours and has been gone for some minutes, such as one host among
+    many. It resolves by itself 6 hours after the series stopped, when it
+    is no longer remembered.
+
+  For LogsQL, more or fewer matching lines than a number in how long;
+  "fewer than 1" alerts when a log goes quiet. The expression that results can be edited, and the dialog runs it as
   you type and tells you how many alerts it would raise right now. The
   rule is written into the rule file, into the group you name, and the
   whole file is checked before anything changes, as when you
