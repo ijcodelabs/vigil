@@ -500,11 +500,29 @@ func (s *Server) statusRoutes(mux *http.ServeMux) {
 			http.Error(w, "the status is not available right now", http.StatusBadGateway)
 			return
 		}
+		// The subscribe form, on a public page with email set up; its
+		// component choice leaves out internal ones even for a signed-in
+		// viewer, since mails never carry them.
+		page := struct {
+			StatusView
+			Subscribe     bool
+			SubscribeOff  bool
+			SubComponents []ComponentStatus
+		}{StatusView: v}
+		if cfg, _ := s.statusConfig(); cfg.Public {
+			page.Subscribe, _ = s.statusMailReady(cfg)
+			page.SubscribeOff = !page.Subscribe
+			for _, c := range v.Components {
+				if !c.Internal {
+					page.SubComponents = append(page.SubComponents, c)
+				}
+			}
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
 		w.Header().Set("X-Robots-Tag", "noindex")
-		if err := statusTmpl.Execute(w, v); err != nil {
+		if err := statusTmpl.Execute(w, page); err != nil {
 			s.log.Warn("status page", "err", err)
 		}
 	}))

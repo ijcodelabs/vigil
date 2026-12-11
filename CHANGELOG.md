@@ -16,6 +16,13 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Status page email updates.** A public status page has a form to
+  subscribe by email, for all components or some. The address is
+  confirmed by a link first; then a mail when a component goes down,
+  degraded or back, and when a notice is posted or updated, changes close
+  together in one mail. Every mail has a link to stop them (and one-click
+  unsubscribe). Admins see and remove subscribers under Alerts → Status
+  page. Needs the Email settings.
 - **Rule backtest.** How often a metric alert rule would have fired over
   the last 1, 3 or 7 days, replayed with the same `for` and
   `keep_firing_for` as live: firings, how long, the highest value, and how

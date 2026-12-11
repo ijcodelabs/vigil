@@ -195,6 +195,11 @@ in the `Authorization: Bearer` header and is accepted on
 | `POST /api/v1/status/notices` | a new notice; admin only. JSON: `title`, `impact` (`none`, `minor` default, `major`), `components`, `state` (default `investigating`), `message` |
 | `POST /api/v1/status/notices/{id}/updates` | the next update: `state` (`investigating`, `identified`, `monitoring`, `resolved`, `scheduled`), `message`; admin only |
 | `DELETE /api/v1/status/notices/{id}` | remove one; admin only |
+| `POST /status/subscribe` | the page's form (`application/x-www-form-urlencoded`: `email`, `components` repeated, none for all); no sign-in; only on a public page with email set up (404 otherwise). Answers an HTML page, the same for every address; 429 after 10 requests an hour from one client |
+| `GET`, `POST /status/confirm/{token}` | the link in the confirmation mail: GET shows a button, POST subscribes. 403 for a link that is not valid or older than two days |
+| `GET`, `POST /status/unsubscribe/{token}` | the link in every update mail: GET shows a button, POST unsubscribes (also the one-click POST of `List-Unsubscribe-Post`) |
+| `GET /api/v1/status/subscribers` | `offered`, `why_not`, `count`, `max`, `queued` (mails waiting), `last_error`, `subscribers` (`id`, `email`, `components`, `since`); admin only |
+| `DELETE /api/v1/status/subscribers/{id}` | remove a subscriber and the mail waiting for them; admin only |
 
 ## Check-ins
 

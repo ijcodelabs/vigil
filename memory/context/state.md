@@ -1838,7 +1838,7 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - The test checks nothing internal (labels, matchers, alert names) reaches
   the public page or JSON.
 - Decided by default while the owner was away: internal unless switched
-  public; email subscriptions not built (need an SMTP account; asked).
+  public; email subscriptions came later (built 2026-12-11, below).
 - UI: Alerts → Status page. A test quirk to remember: scripting input and
   Save in one tick saves the old text (the handler is from the previous
   render); not a user-facing bug.
@@ -2006,10 +2006,45 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
 
+## Status page email subscriptions (built 2026-12-11, branch status/subscriptions)
+
+- `internal/server/statussubs.go`. Form at the bottom of `/status` (email,
+  optional components), offered only when the page is public, the Email
+  settings exist and `external_url` is set. Decided: an internal page
+  offers no form and sends nothing (its readers are signed in; a mail
+  would carry its state to an unchecked address); subscribers are kept.
+- Double opt-in without storing the unconfirmed: the confirmation link
+  carries address + components (signed, 48 h; key in setting
+  `status_mail_key`, separate from the ack key so one token kind cannot
+  pass for the other). `signLink`/`readLink` are now shared with the ack
+  links. GET on a link shows a button, POST acts (scanners fetch links);
+  unsubscribe links never expire and take RFC 8058 one-click POSTs.
+- `statusMailLoop` (30 s) compares the public `statusView` (no copy of the
+  state logic) with what subscribers last heard (setting
+  `status_mail_seen`; the first look and every look while internal only
+  record). Mailed: to outage/degraded, back to operational from those,
+  notices new or with more updates. Hold 2 min (a blip that undoes itself
+  is not mailed; changes in the window share one mail), at least 5 min
+  between update mails. Internal components never mailed.
+- Tables `status_subscribers` (confirmed only; cap 5,000) and
+  `status_mail_outbox` (retries 1 m, 5 m, 15 m, 1 h, 3 h, then dropped and
+  logged). A subscribe kicks the loop to send the confirmation at once.
+- Limits: 10 subscribes/hour per client address (429), 3 confirmations a
+  day per address and 300/hour in all (silently not sent: same answer),
+  so nobody learns whether an address is subscribed. Logs mask addresses.
+- `mail.Message.Headers` (validated; compose's own headers refused) for
+  `List-Unsubscribe` and `List-Unsubscribe-Post`.
+- UI: Alerts → Status page → Email subscribers (admins): count, queued,
+  last error, Remove. Test `statussubs_test.go` with the fake relay;
+  checked locally with a Python fake relay and a real alert end to end.
+- Not built: a per-subscriber language or digest choice, changing one's
+  components without subscribing again (subscribing again replaces them),
+  bounce handling, mails for maintenance windows.
+
 ## Next
 
-- Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes
-  status page email subscriptions possible; not built. On-call steps 1-3
+- Incidents: items 1-7 merged (2026-11-29). Status page email
+  subscriptions built 2026-12-11 (branch status/subscriptions). On-call steps 1-3
   (schedules, paging, escalation) merged 2026-12-01; calls/SMS later (an
   own PBX/WebRTC idea in gaps.md).
 - Foundations, build order in `direction.md`: step 1 on paper (data

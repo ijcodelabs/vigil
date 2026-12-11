@@ -22,3 +22,9 @@ func (s *Server) SetTelegramAPI(url string) { s.telegramAPI = url }
 func (s *Server) AskEscalation(incidentKey, by string, at time.Time) error {
 	return s.store.RequestEscalation(incidentKey, by, at)
 }
+
+func (s *Server) StatusNewsOnce(ctx context.Context, now time.Time) error {
+	return s.statusNewsOnce(ctx, now)
+}
+
+func (s *Server) DeliverStatusMail(ctx context.Context, now time.Time) { s.deliverStatusMail(ctx, now) }

@@ -40,6 +40,7 @@ export function StatusPage({ admin }) {
           <td style="text-align: right; white-space: nowrap">${admin && html`
             <button class="small" onClick=${() => setNotice(n)}>Update</button>
             <button class="small danger" onClick=${() => remove(n)}>Delete</button>`}</td></tr>`; })}</tbody></table>`}</div>`}
+    ${admin && html`<${Subscribers} components=${data?.components || []} />`}
     ${editing && html`<${YamlEditor} title="Status page"
       help="Components and which alerts belong to each (matchers, never shown on the page). public: true lets anyone with the link see /status."
       load=${() => api('/api/v1/status/config')}
@@ -77,4 +78,29 @@ function NoticeForm({ notice, components, onClose }) {
     <${ErrorBox} error=${error} />
     <div class="actions"><button type="button" onClick=${onClose}>Cancel</button><button class="primary">${isNew ? 'Publish' : 'Add update'}</button></div>
   </form><//>`;
+}
+
+// People who get the page's updates by email (confirmed addresses only).
+function Subscribers({ components }) {
+  const { data, error, reload } = useLoad(() => api('/api/v1/status/subscribers'), [], 60000);
+  const titles = Object.fromEntries(components.map(c => [c.name, c.title]));
+  const remove = async sub => {
+    if (!confirm(`Stop sending status updates to ${sub.email}?`)) return;
+    try { await api(`/api/v1/status/subscribers/${sub.id}`, { method: 'DELETE' }); reload(); } catch (e) { alert(e.message); }
+  };
+  return html`
+    <h2 class="section" style="margin-top: 22px">Email subscribers${data && html` <span class="muted">${data.count} of at most ${data.max}</span>`}</h2>
+    <${ErrorBox} error=${error} />
+    ${data && html`
+      <p class="muted">${data.offered
+        ? 'Anyone can subscribe with the form at the bottom of /status. They confirm by a link first; every mail has a link to stop them.'
+        : `Not offered now: ${data.why_not}.${data.count ? ' The subscribers below are kept and get mail again once it is offered.' : ''}`}
+        ${data.queued > 0 && html` ${data.queued} mail${data.queued === 1 ? '' : 's'} waiting to be sent${data.last_error && html` (last error: ${data.last_error})`}.`}</p>
+      <div class="panel flush">${data.subscribers.length === 0 ? html`<div class="empty">Nobody has subscribed yet.</div>` : html`<table>
+        <thead><tr><th>Address</th><th>Components</th><th>Since</th><th></th></tr></thead>
+        <tbody>${data.subscribers.map(sub => html`<tr>
+          <td>${sub.email}</td>
+          <td>${sub.components.length === 0 ? html`<span class="muted">all</span>` : sub.components.map(n => titles[n] || n).join(', ')}</td>
+          <td>${ago(sub.since)}</td>
+          <td style="text-align: right"><button class="small danger" onClick=${() => remove(sub)}>Remove</button></td></tr>`)}</tbody></table>`}</div>`}`;
 }

@@ -38,6 +38,14 @@
   .notice:first-child { border-top: 0; }
   .update { margin-top: 8px; }
   .update b { text-transform: capitalize; }
+  form.sub { padding: 14px 16px; }
+  form.sub .row { align-items: center; }
+  form.sub input[type=email] { flex: 1; font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--panel); color: var(--text); min-width: 0; }
+  form.sub button { font: inherit; padding: 8px 16px; border-radius: 6px; border: 0; background: var(--ok); color: #fff; cursor: pointer; }
+  form.sub details { margin-top: 10px; font-size: 14px; }
+  form.sub details label { display: inline-block; margin: 6px 14px 0 0; }
+  form.sub p { margin: 10px 0 0; }
   footer { margin-top: 30px; color: var(--muted); font-size: 12.5px; }
 </style>
 </head>
@@ -76,6 +84,16 @@
 <span class="muted">resolved {{date .Resolved}}</span></div>
 {{range .Updates}}<div class="update"><b>{{.State}}</b> <span class="muted">{{date .Time}}</span><br>{{.Message}}</div>{{end}}
 </div>{{end}}{{end}}</div>
+{{end}}
+
+{{if .Subscribe}}
+<h2>Updates by email</h2>
+<div class="panel"><form class="sub" method="post" action="/status/subscribe">
+<div class="row"><input type="email" name="email" required maxlength="254" placeholder="you@example.com" autocomplete="email" aria-label="Email address"><button>Subscribe</button></div>
+{{if .SubComponents}}<details><summary>Only some components</summary>{{range .SubComponents}}<label><input type="checkbox" name="components" value="{{.Name}}"> {{.Title}}</label>{{end}}</details>{{end}}
+<p class="muted">A mail when something here goes down, is degraded or comes back, and when a notice is posted or updated. You confirm first; every mail has a link to stop them.</p>
+</form></div>
+{{else if .SubscribeOff}}<p class="muted" style="margin-top: 22px">Updates by email are not available on this page.</p>
 {{end}}
 
 <footer>Updated {{date .Updated}}. This page refreshes every minute.</footer>

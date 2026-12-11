@@ -647,8 +647,48 @@ titles are what people read: say what they notice and when it is fixed,
 not which software, version or weakness is behind it. Only the titles and messages you wrote and the states.
 While `public` is false only signed-in users see it.
 
-Not yet: email subscriptions for people who want to be told when the
-status changes.
+### Email updates
+
+People can subscribe to a **public** page by email: the form at the bottom
+of `/status` takes an address and, under *Only some components*, the
+components they care about (none ticked: all of them). It is offered when
+the page is public, [email](email.md) is set up and `external_url` is set
+(the links in the mails point there); otherwise the page says updates by
+email are not available. An internal page offers no form: its readers are
+signed in and have vigil's own alerts, and a mail would carry the page's
+state to an address nobody checked. While a page is internal no update
+mail is sent; its subscribers are kept and hear again once it is public.
+
+- **Double opt-in.** vigil mails a link to confirm, signed and good for
+  two days; nothing is stored for an address until its owner follows the
+  link and presses Confirm. Opening a link only shows a button, so mail
+  scanners and link previews change nothing.
+- **What is mailed**: a component going *down* (outage), *degraded* or
+  *back to normal* from either, and a notice posted, updated or
+  resolved. Maintenance coming and going is not mailed (the page shows it
+  ahead). Internal components are never in a mail. A notice about some
+  components goes to those who chose one of them; a notice about none to
+  everyone.
+- **One mail per burst.** A change waits two minutes: changes in that
+  time go in one mail, and a change that undoes itself (down and back
+  within the two minutes) is not mailed at all. Two update mails are at
+  least five minutes apart; what happens meanwhile goes in the next one.
+- **Stopping them.** Every update mail ends with a link that stops them,
+  without signing in, and carries `List-Unsubscribe` with one-click
+  unsubscribe (RFC 8058), so mail programs can offer their own button.
+- **Limits.** Ten subscribe requests an hour from one client address, three
+  confirmation mails a day to one address, 300 an hour in all, and at most
+  5,000 subscribers. The answer to the form is the same whether an address
+  is new, already subscribed or over its limit, so nobody learns who is
+  subscribed.
+- **Sending.** Mail goes through an outbox in vigil's database, sent by its
+  own loop: neither the form nor the alerts wait for the relay. A failed
+  mail is tried again after 1, 5 and 15 minutes, an hour and three hours,
+  then dropped and logged. Logs show addresses shortened (`p***@example.com`).
+
+**Alerts → Status page → Email subscribers** (admins) lists the confirmed
+addresses with their components and since when, how many mails wait and
+the last error, and **Remove** stops one.
 
 ## On-call schedules
 
