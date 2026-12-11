@@ -119,6 +119,14 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Fixed
 
+- **Live tail on a quiet log** no longer hangs or drops. The log store sent
+  nothing, not even its headers, until a line matched (a browser asks for
+  compressed answers, and the store then waits), and the server's write
+  timeout ended every tail after ten minutes. The tail now answers at once,
+  sends an empty line every 15 seconds while quiet, and lasts up to an
+  hour; the page reconnects by itself, picks up where it stopped, and fills
+  in lines that agents delivered late.
+
 - **Runtime events: processes of a new container counted as the host's.**
   A container whose first process ran within two seconds of the agent's
   last look at the cgroups was taken for a host process for as long as it

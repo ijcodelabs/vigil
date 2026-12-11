@@ -2006,6 +2006,24 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
 
+## Live tail keeps going (built 2026-12-11, branch logs/tail-keepalive)
+
+- Cause: asked for gzip (browsers always ask, and the reverse proxy passed
+  it on), VictoriaLogs' tail sends nothing, not even headers, until a line
+  matches. And the server's 10-minute WriteTimeout ended every tail.
+- `logtail.go`: `/api/v1/logs/tail` streams the store's tail itself, asks
+  for `identity`, lifts the write deadline (ResponseController), sends
+  `\n` after 15 s quiet, ends after an hour. `/select/logsql/tail` (for
+  Grafana) gets the same without the empty lines.
+- Page (`explore.js`): reconnects with backoff 1 s to 30 s, `start_offset`
+  = time since the last line + 5 s (at most 5 min), skips lines it has by
+  `_time`/`_stream_id`/`_msg`. The store's tail skips lines that arrive
+  late with older times (agents' queues after a server restart), so 20 s
+  after a reconnect it queries the gap and merges what was missed.
+- Checked in the Lima VM: a quiet tail stays open with keep-alives; across
+  a vigil-server restart, lines from before, during and after all showed,
+  once each.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes

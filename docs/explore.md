@@ -163,7 +163,14 @@ Most of these are under **Saved** already.
   to the query, so only lines with that value stay; **exclude** hides the
   lines with that value instead (it adds `-field:"value"`). Each undoes the
   other for the same value.
-- **Live tail** shows matching lines as they arrive, newest on top.
+- **Live tail** shows matching lines as they arrive, newest on top. It
+  stays open while no line matches (the server sends an empty line every
+  15 seconds, so proxies keep the connection). When the connection drops,
+  or after an hour, when the server ends it, the page reconnects by itself
+  ("reconnecting…" shows meanwhile) and picks up the lines since the last
+  one it got. Lines an agent could not send while the server was away
+  arrive late, with their own times; 20 seconds after a reconnect the page
+  looks for those and puts them in place. It keeps the newest 1,000.
 - **Stop sending lines like this…** (admins, under the fields of an opened
   line) makes a rule so that the line's agent no longer sends such lines.
   It proposes a pattern from the line, with numbers and ids replaced by

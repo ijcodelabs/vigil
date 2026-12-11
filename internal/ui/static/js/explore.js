@@ -430,9 +430,10 @@ function Logs({ params, me, admin }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState(false);
+  const [lost, setLost] = useState(null); // while reconnecting: the reason
   const tail = useRef(null);
 
-  const stopTail = () => { tail.current?.abort(); tail.current = null; setLive(false); };
+  const stopTail = () => { tail.current?.abort(); tail.current = null; setLive(false); setLost(null); };
   useEffect(() => stopTail, []);
 
   const run = async (q = query) => {
@@ -458,30 +459,85 @@ function Logs({ params, me, admin }) {
   };
   useEffect(() => { run(); }, [range, limit]);
 
-  // Live tail: the server streams matching lines as they arrive.
+  // Live tail: the server streams matching lines as they arrive, with an
+  // empty line now and then while none do. When the stream ends (the server
+  // closes it after an hour, a proxy or the network drops it) the page opens
+  // a new one, asking for the lines since the last one it got
+  // (start_offset, at most 5 minutes back) and leaving out those it has.
   const startTail = async () => {
     const q = query.trim() || '*';
     const ctl = new AbortController();
     tail.current = ctl;
-    setLive(true); setRows([]); setHits(null); setError(null);
-    try {
-      const res = await fetch('/api/v1/logs/tail', { method: 'POST', body: new URLSearchParams({ query: q }), headers: { 'X-Vigil-CSRF': '1' }, signal: ctl.signal });
-      if (!res.ok) throw new Error((await res.text()) || `tail failed (${res.status})`);
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        const cut = buf.lastIndexOf('\n');
-        if (cut < 0) continue;
-        const fresh = parseLines(buf.slice(0, cut)).reverse();
-        buf = buf.slice(cut + 1);
-        if (fresh.length) setRows(old => [...fresh, ...(old || [])].slice(0, 1000));
+    setLive(true); setLost(null); setRows([]); setHits(null); setError(null);
+    const seen = new Set();
+    const key = r => `${r._time}\u0001${r._stream_id || ''}\u0001${r._msg}`;
+    let last = 0; // when the last line was got (ms), for the next start_offset
+    let wait = 1000;
+    // Lines an agent queued while the stream was down come late, with their
+    // own (older) times, and the store's tail skips lines that old. So a
+    // while after a reconnect the gap is also queried, and what was missed
+    // is put in its place.
+    const add = fresh => {
+      fresh = fresh.filter(r => !seen.has(key(r)));
+      if (!fresh.length) return;
+      fresh.forEach(r => seen.add(key(r)));
+      if (seen.size > 5000) { seen.clear(); fresh.forEach(r => seen.add(key(r))); }
+      setRows(old => [...fresh, ...(old || [])].sort((a, b) => Date.parse(b._time) - Date.parse(a._time)).slice(0, 1000));
+    };
+    const fillGap = (from, to) => setTimeout(async () => {
+      if (tail.current !== ctl) return;
+      const iso = t => new Date(t).toISOString();
+      try {
+        const text = await api('/api/v1/logs/query', { method: 'POST', body: new URLSearchParams({ query: `_time:[${iso(from)}, ${iso(to)}] ${q}`, limit: 1000 }) });
+        if (tail.current === ctl) add(parseLines(text));
+      } catch {} // a best effort: the tail itself goes on
+    }, 20000);
+    let downSince = 0;
+    while (tail.current === ctl) {
+      const opened = Date.now();
+      let got = false;
+      try {
+        const form = { query: q };
+        if (last) form.start_offset = Math.min(300, Math.ceil((Date.now() - last) / 1000) + 5) + 's';
+        const res = await fetch('/api/v1/logs/tail', { method: 'POST', body: new URLSearchParams(form), headers: { 'X-Vigil-CSRF': '1' }, signal: ctl.signal });
+        if (!res.ok) {
+          const msg = (await res.text()) || `tail failed (${res.status})`;
+          if (res.status < 500) { setError(msg); break; } // the query or the sign-in: trying again will not help
+          throw new Error(msg);
+        }
+        setLost(null);
+        if (downSince) { fillGap(Math.min(downSince, last || downSince) - 5000, Date.now() + 20000); downSince = 0; }
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          got = true;
+          buf += dec.decode(value, { stream: true });
+          const cut = buf.lastIndexOf('\n');
+          if (cut < 0) continue;
+          const fresh = parseLines(buf.slice(0, cut));
+          buf = buf.slice(cut + 1);
+          if (!fresh.length) continue;
+          last = Date.now();
+          add(fresh);
+        }
+        if (!last) last = Date.now();
+        if (!downSince) downSince = Date.now();
+        setLost('the stream ended');
+      } catch (e) {
+        if (e.name === 'AbortError') break;
+        if (!last) last = opened;
+        if (!downSince) downSince = Date.now();
+        setLost(e.message);
       }
-    } catch (e) { if (e.name !== 'AbortError') setError(e.message); }
-    if (tail.current === ctl) stopTail();
+      // Back off while it keeps failing; a stream that worked a while
+      // starts again from a second.
+      wait = got || Date.now() - opened > 30000 ? 1000 : Math.min(wait * 2, 30000);
+      await new Promise(res => setTimeout(res, wait));
+    }
+    if (tail.current === ctl) { tail.current = null; setLive(false); setLost(null); }
   };
 
   // "filter" narrows the query to lines with this value, "exclude" to lines
@@ -516,7 +572,8 @@ function Logs({ params, me, admin }) {
     ${dropping && html`<${DropDialog} row=${dropping} onClose=${() => setDropping(null)} onSaved=${n => { setNote(n); setDropping(null); }} />`}
     ${explaining && html`<${ExplainLine} row=${explaining} onClose=${() => setExplaining(null)} />`}
     ${rows && html`<div class="panel flush logs">
-      ${live && html`<div class="empty" style="padding: 8px">Live: new lines appear at the top.</div>`}
+      ${live && (lost ? html`<div class="empty" style="padding: 8px">Connection lost (${lost}); reconnecting…</div>`
+        : html`<div class="empty" style="padding: 8px">Live: new lines appear at the top.</div>`)}
       ${rows.length === 0 && !live && html`<div class="empty">No log lines match in this time range.</div>`}
       ${rows.map(r => html`<${LogRow} key=${r._stream_id + r._time + r._msg} row=${r} onFilter=${addFilter} onDrop=${admin && setDropping}
         onExplain=${admin && ai?.enabled && setExplaining} />`)}
