@@ -74,6 +74,10 @@ type ruleState struct {
 	rule  *Rule
 	key   string
 
+	// lookup finds the rules of an alert name, for composite rules. It is
+	// made once per Apply, before any rule runs, and only read after.
+	lookup map[string][]*ruleState
+
 	mu       sync.Mutex
 	alerts   map[string]*Instance // by label fingerprint
 	health   string
@@ -113,8 +117,14 @@ func NewManager(be Backend, externalURL string, log *slog.Logger) *Manager {
 // Check runs every expression once, so a rule file with a syntax error is
 // refused when it is saved rather than failing quietly later.
 func (m *Manager) Check(ctx context.Context, f *File) error {
+	if err := prepareComposites(f); err != nil {
+		return err
+	}
 	for gi := range f.Groups {
 		g := &f.Groups[gi]
+		if g.Type == TypeComposite {
+			continue // nothing to query; Parse has read the expressions
+		}
 		for ri := range g.Rules {
 			r := &g.Rules[ri]
 			if _, err := m.be.Query(ctx, g.Type, r.Expr, time.Now()); err != nil {
@@ -134,6 +144,9 @@ func (m *Manager) Query(ctx context.Context, typ, expr string, at time.Time) ([]
 // Apply replaces the running rules. Alerts of rules that are unchanged keep
 // their state; on the first call it is restored from the backend.
 func (m *Manager) Apply(ctx context.Context, f *File) error {
+	if err := prepareComposites(f); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	old := map[string]map[string]*Instance{}
@@ -195,6 +208,8 @@ func (m *Manager) Apply(ctx context.Context, f *File) error {
 	}
 	parent := ctx
 	ctx, m.cancel = context.WithCancel(ctx)
+	lookup := map[string][]*ruleState{}
+	var groups [][]*ruleState
 	for gi := range f.Groups {
 		g := &f.Groups[gi]
 		var group []*ruleState
@@ -208,9 +223,29 @@ func (m *Manager) Apply(ctx context.Context, f *File) error {
 			if rs.alerts == nil {
 				rs.alerts = map[string]*Instance{}
 			}
+			rs.lookup = lookup
+			if rs.rule.Alert != "" {
+				lookup[rs.rule.Alert] = append(lookup[rs.rule.Alert], rs)
+			}
 			group = append(group, rs)
 		}
 		m.rules = append(m.rules, group...)
+		groups = append(groups, group)
+	}
+	// Started only once every rule is in lookup, which is not written to
+	// after this.
+	for gi, group := range groups {
+		g := &f.Groups[gi]
+		if g.Type == TypeComposite {
+			group = evalOrder(group)
+			for _, rs := range group {
+				for _, n := range rs.rule.composite.names() {
+					if len(lookup[n]) == 0 {
+						m.log.Warn("a composite alert names an alert no rule defines", "group", g.Name, "rule", rs.rule.Alert, "alert", n)
+					}
+				}
+			}
+		}
 		m.wg.Go(func() { m.runGroup(ctx, g, group) })
 	}
 	// What is left belonged to rules that are no longer there. Nobody will
@@ -329,7 +364,13 @@ func (m *Manager) setMark(group string, at time.Time) {
 // eval runs one rule as of at and says whether that worked.
 func (m *Manager) eval(ctx context.Context, rs *ruleState, at time.Time) bool {
 	start := time.Now()
-	series, err := m.be.Query(ctx, rs.group.Type, rs.rule.Expr, at)
+	var series []Series
+	var err error
+	if rs.group.Type == TypeComposite {
+		series, err = rs.compositeSeries()
+	} else {
+		series, err = m.be.Query(ctx, rs.group.Type, rs.rule.Expr, at)
+	}
 	if ctx.Err() != nil {
 		return false
 	}
@@ -356,6 +397,69 @@ func (m *Manager) eval(ctx context.Context, rs *ruleState, at time.Time) bool {
 		m.publish(ctx, rs, now)
 	}
 	return err == nil
+}
+
+// compositeSeries evaluates a composite rule over the firing alerts of the
+// rules it names. Each result is one alert with value 1.
+func (rs *ruleState) compositeSeries() ([]Series, error) {
+	var missing string
+	sets := rs.rule.composite.eval(func(name string) []labelSet {
+		rules := rs.lookup[name]
+		if len(rules) == 0 && missing == "" {
+			missing = name
+		}
+		var out []labelSet
+		for _, other := range rules {
+			// One lock at a time: a composite never holds its own while it
+			// reads another's (eval takes rs.mu after this returns).
+			other.mu.Lock()
+			for _, in := range other.alerts {
+				if in.State != StateFiring {
+					continue
+				}
+				l := mergeLabels(in.Labels)
+				delete(l, "alertname")
+				delete(l, "alertstate")
+				delete(l, "severity")
+				out = append(out, l)
+			}
+			other.mu.Unlock()
+		}
+		return out
+	})
+	if missing != "" {
+		return nil, fmt.Errorf("no rule defines an alert called %s", missing)
+	}
+	series := make([]Series, len(sets))
+	for i, l := range sets {
+		series[i] = Series{Labels: l, Value: 1}
+	}
+	return series, nil
+}
+
+// prepareComposites reads the expressions of composite rules that were not
+// made by Parse (groups built in code) and refuses circles.
+func prepareComposites(f *File) error {
+	for gi := range f.Groups {
+		g := &f.Groups[gi]
+		if g.Type != TypeComposite {
+			continue
+		}
+		for ri := range g.Rules {
+			r := &g.Rules[ri]
+			if r.Alert == "" {
+				return fmt.Errorf("group %q: a composite group holds alerts only", g.Name)
+			}
+			if r.composite == nil {
+				c, err := parseComposite(r.Expr)
+				if err != nil {
+					return fmt.Errorf("group %q, rule %q: %w", g.Name, r.Alert, err)
+				}
+				r.composite = c
+			}
+		}
+	}
+	return checkCycles(f)
 }
 
 func (m *Manager) record(ctx context.Context, rs *ruleState, series []Series, now time.Time) error {
@@ -512,9 +616,12 @@ type AlertStatus struct {
 }
 
 type RuleStatus struct {
-	Name           string            `json:"name"`
-	Type           string            `json:"type"` // alerting or recording
-	Query          string            `json:"query"`
+	Name  string `json:"name"`
+	Type  string `json:"type"` // alerting or recording
+	Query string `json:"query"`
+	// Anomaly is the rule's anomaly: block as written, when it has one;
+	// Query is then the expression made of it.
+	Anomaly        *Anomaly          `json:"anomaly,omitempty"`
 	Duration       float64           `json:"duration"`
 	KeepFiringFor  float64           `json:"keepFiringFor,omitempty"`
 	Labels         map[string]string `json:"labels,omitempty"`
@@ -546,7 +653,7 @@ func (m *Manager) Status() []GroupStatus {
 				Interval: rs.group.interval().Seconds(), Rules: []RuleStatus{}})
 		}
 		rs.mu.Lock()
-		st := RuleStatus{Name: rs.rule.name(), Type: "recording", Query: rs.rule.Expr, Labels: rs.rule.Labels,
+		st := RuleStatus{Name: rs.rule.name(), Type: "recording", Query: rs.rule.Expr, Anomaly: rs.rule.Anomaly, Labels: rs.rule.Labels,
 			Health: rs.health, LastError: rs.lastErr, LastEvaluation: rs.lastEval, EvaluationTime: rs.evalTook.Seconds()}
 		if rs.rule.Alert != "" {
 			st.Type, st.State = "alerting", "inactive"

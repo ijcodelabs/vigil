@@ -114,6 +114,20 @@ func OpenStore(dataDir string) (*Store, error) {
 			err = aerr
 		}
 	}
+	// added later, for single sign-on: which provider account a user is
+	// (issuer and subject; empty for a password account), and per session
+	// the provider's session id (for its logout) and when it was opened.
+	for _, ddl := range []string{
+		`ALTER TABLE users ADD COLUMN sso TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE sessions ADD COLUMN sso_sid TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE sessions ADD COLUMN created INTEGER NOT NULL DEFAULT 0`,
+	} {
+		if err == nil {
+			if _, aerr := db.Exec(ddl); aerr != nil && !strings.Contains(aerr.Error(), "duplicate column") {
+				err = aerr
+			}
+		}
+	}
 	if err == nil { // added later: what a token may do, "read" or "issue"
 		if _, aerr := db.Exec(`ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read'`); aerr != nil && !strings.Contains(aerr.Error(), "duplicate column") {
 			err = aerr
@@ -218,10 +232,13 @@ func (s *Store) PruneAlertStates(keep map[string]bool) error {
 type User struct {
 	Name string `json:"name"`
 	Role string `json:"role"`
+	// SSO is true for an account that signs in through the identity
+	// provider and has no password in vigil.
+	SSO bool `json:"sso,omitempty"`
 }
 
 func (s *Store) Users() ([]User, error) {
-	rows, err := s.db.Query(`SELECT name, role FROM users ORDER BY name`)
+	rows, err := s.db.Query(`SELECT name, role, sso != '' FROM users ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +246,7 @@ func (s *Store) Users() ([]User, error) {
 	out := []User{}
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.Name, &u.Role); err != nil {
+		if err := rows.Scan(&u.Name, &u.Role, &u.SSO); err != nil {
 			return nil, err
 		}
 		out = append(out, u)
@@ -276,6 +293,96 @@ func (s *Store) DeleteUser(name string) error {
 	return err
 }
 
+// UserSSO returns the provider account a user is linked to ("" for a
+// password account).
+func (s *Store) UserSSO(name string) (string, error) {
+	var key string
+	err := s.db.QueryRow(`SELECT sso FROM users WHERE name = ?`, name).Scan(&key)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return key, err
+}
+
+// SSOUser returns the user linked to a provider account, or "".
+func (s *Store) SSOUser(key string) (name, role string, err error) {
+	err = s.db.QueryRow(`SELECT name, role FROM users WHERE sso = ? AND sso != ''`, key).Scan(&name, &role)
+	if err == sql.ErrNoRows {
+		return "", "", nil
+	}
+	return name, role, err
+}
+
+// PutSSOUser creates or updates an account linked to a provider account.
+// It has no password: the empty hash matches none.
+func (s *Store) PutSSOUser(name, role, key string) error {
+	_, err := s.db.Exec(`INSERT INTO users (name, pass_hash, role, sso) VALUES (?, '', ?, ?)
+		ON CONFLICT(name) DO UPDATE SET role = excluded.role WHERE users.sso = excluded.sso`, name, role, key)
+	return err
+}
+
+// PasswordAdmins counts the admins who sign in with a password of their own.
+func (s *Store) PasswordAdmins(except string) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM users WHERE role = 'admin' AND sso = '' AND pass_hash != '' AND name != ?`, except).Scan(&n)
+	return n, err
+}
+
+// CreateSSOSession opens a session signed in through the provider, keeping
+// the provider's session id for its back-channel logout.
+func (s *Store) CreateSSOSession(id, user, sid string, expires time.Time) error {
+	s.db.Exec(`DELETE FROM sessions WHERE expires < ?`, time.Now().Unix())
+	_, err := s.db.Exec(`INSERT INTO sessions (id, user, expires, sso_sid, created) VALUES (?, ?, ?, ?, ?)`,
+		id, user, expires.Unix(), sid, time.Now().Unix())
+	return err
+}
+
+// EndSSOSessionsBySID ends the sessions opened through the provider's
+// session sid, whoever they belong to.
+func (s *Store) EndSSOSessionsBySID(sid string) (int64, error) {
+	res, err := s.db.Exec(`DELETE FROM sessions WHERE sso_sid = ? AND sso_sid != ''`, sid)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// EndAllSSOSessions signs out every account linked to a provider.
+func (s *Store) EndAllSSOSessions() (int64, error) {
+	res, err := s.db.Exec(`DELETE FROM sessions WHERE user IN (SELECT name FROM users WHERE sso != '')`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// SessionCreated is when a session was opened (zero for sessions older
+// than this column).
+func (s *Store) SessionCreated(id string) (time.Time, error) {
+	var t int64
+	err := s.db.QueryRow(`SELECT created FROM sessions WHERE id = ?`, id).Scan(&t)
+	if err != nil || t == 0 {
+		return time.Time{}, err
+	}
+	return time.Unix(t, 0), nil
+}
+
+// EndSSOSessions ends the sessions opened through the provider for its
+// session sid, or, without sid, every session of the linked account.
+func (s *Store) EndSSOSessions(key, sid string) (int64, error) {
+	var res sql.Result
+	var err error
+	if sid != "" {
+		res, err = s.db.Exec(`DELETE FROM sessions WHERE sso_sid = ? AND user IN (SELECT name FROM users WHERE sso = ?)`, sid, key)
+	} else {
+		res, err = s.db.Exec(`DELETE FROM sessions WHERE user IN (SELECT name FROM users WHERE sso = ? AND sso != '')`, key)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // DeleteUserSessions signs a user out everywhere, except in the session
 // named (the one doing the change), if any.
 func (s *Store) DeleteUserSessions(user, except string) error {
@@ -285,7 +392,7 @@ func (s *Store) DeleteUserSessions(user, except string) error {
 
 func (s *Store) CreateSession(id, user string, expires time.Time) error {
 	s.db.Exec(`DELETE FROM sessions WHERE expires < ?`, time.Now().Unix())
-	_, err := s.db.Exec(`INSERT INTO sessions (id, user, expires) VALUES (?, ?, ?)`, id, user, expires.Unix())
+	_, err := s.db.Exec(`INSERT INTO sessions (id, user, expires, created) VALUES (?, ?, ?, ?)`, id, user, expires.Unix(), time.Now().Unix())
 	return err
 }
 

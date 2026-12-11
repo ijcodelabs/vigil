@@ -57,6 +57,26 @@ groups:
         annotations:
           summary: 'vigil''s token for the secret store cannot be renewed and expires in {{ $value | humanizeDuration }}; give it a new one under Settings > Secrets'
 
+      # A contact's secret named in the alerting configuration
+      # (bot_token_secret: …) that the store answers for but will not give:
+      # deleted, moved, or no longer allowed. The value read last is in use.
+      - alert: ContactSecretUnreadable
+        expr: vigil_contact_secrets_unreadable > 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $value }} secret(s) the alerting contacts name cannot be read from the secret store; vigil uses the values it read last (Alerts > Contacts & routing)'
+
+      # Since the server started, a contact's secret could not be read even
+      # once, so that integration is not in use; alerts still firing reach it
+      # once the secret is read.
+      - alert: ContactLeftOut
+        expr: vigil_contact_integrations_left_out > 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: '{{ $value }} contact integration(s) are not in use because their secret could not be read from the secret store since vigil started (Alerts > Contacts & routing)'
+
       # A contact whose sends fail and none succeed: it is told through the
       # contacts that still work (Alerts > Contacts & routing shows the error).
       - alert: NotificationsFailing

@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -84,6 +85,37 @@ func (s *Store) SaveDocument(key, doc, origin, author string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// SaveDocumentScrubbed saves a document like SaveDocument and then replaces
+// old with replacement in every kept version: a secret that moved out of
+// the document into the secret store should not stay readable in its
+// history. SQLite's secure_delete is on meanwhile, so the old text is
+// overwritten in the file rather than only unlinked, and the write-ahead
+// log is emptied afterwards. It is a best effort against the database
+// file: copies made before (backups) keep what they had.
+func (s *Store) SaveDocumentScrubbed(key, doc, origin, author, old, replacement string) (int64, error) {
+	var was int
+	if err := s.db.QueryRow(`PRAGMA secure_delete`).Scan(&was); err != nil {
+		return 0, err
+	}
+	if _, err := s.db.Exec(`PRAGMA secure_delete = ON`); err != nil {
+		return 0, err
+	}
+	defer s.db.Exec(fmt.Sprintf(`PRAGMA secure_delete = %d`, was))
+	if err := s.SaveDocument(key, doc, origin, author); err != nil {
+		return 0, err
+	}
+	var n int64
+	if old != "" {
+		res, err := s.db.Exec(`UPDATE setting_versions SET doc = replace(doc, ?, ?) WHERE key = ? AND instr(doc, ?) > 0`, old, replacement, key, old)
+		if err != nil {
+			return 0, err
+		}
+		n, _ = res.RowsAffected()
+	}
+	s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	return n, nil
 }
 
 // DocumentVersions lists a document's history, newest first.

@@ -2,10 +2,11 @@
 
 vigil can read the secrets it needs from an **OpenBao** or **Vault** you
 already run (both speak the same API). So far that is the AI provider's key
-for [explanations](home.md#ai-explanations) and the
-[SMTP relay's password](email.md), and the Telegram bot token for
-[on-call pages](alerts.md#paging-the-person-on-call); the tokens of alert
-receivers are to follow.
+for [explanations](home.md#ai-explanations), the
+[SMTP relay's password](email.md), the Telegram bot token for
+[on-call pages](alerts.md#paging-the-person-on-call), and the tokens,
+webhook URLs and passwords of
+[alert contacts](alerts.md#secrets-from-the-secret-store).
 
 vigil logs in with an AppRole (or a token) of its own and reads one KV
 mount. Everything is set up in the interface, under **Secrets** (admins).
@@ -59,10 +60,23 @@ Notes:
   and logs in again when the token reaches its maximum age.
 - The `list` capability is optional: with it, the page offers the secrets
   under the mount to pick from; without it, you type the path.
-- vigil writes only when you type the SMTP password on the **Email** page;
-  for that it needs `create` and `update` on that one secret
-  ([Email](email.md#the-password-lives-in-your-secret-store)). Reading is
-  all it needs otherwise.
+- vigil writes only when you type the SMTP password on the **Email** page
+  ([Email](email.md#the-password-lives-in-your-secret-store)), or move or
+  type a contact's secret under **Alerts → Contacts & routing → Secrets in
+  contacts** (by default under `alerts/`). For that it needs `create`,
+  `update` and `read` on those secrets, for example:
+
+  ```bash
+  bao policy write vigil - <<'EOF'
+  path "vigil/data/*"        { capabilities = ["read"] }
+  path "vigil/metadata/*"    { capabilities = ["read", "list"] }
+  path "vigil/data/smtp"     { capabilities = ["create", "update", "read"] }
+  path "vigil/data/alerts/*" { capabilities = ["create", "update", "read"] }
+  EOF
+  ```
+
+  Reading is all it needs otherwise; contacts can name secrets you put
+  there yourself (`bao kv put vigil/alerts/telegram bot_token=-`).
 - With a token instead of an AppRole, give vigil a renewable one (a
   periodic token is best). A token that cannot be renewed raises the alert
   `SecretStoreLoginExpiring` three days before it expires.
@@ -110,15 +124,22 @@ ai:
   goes on with the values it read last and raises `SecretStoreDown` after
   five minutes. A value it never read (for example right after a restart
   while the store is sealed) is missing until the store answers again; for
-  the AI key that means Explain fails and everything else works.
+  the AI key that means Explain fails and everything else works; for an
+  alert contact, that integration is left out until the store answers
+  ([details](alerts.md#secrets-from-the-secret-store)).
+- The secrets alert contacts name are read again **every minute**, past
+  the five-minute cache, and the alerting configuration is applied again
+  when one changed.
 - `vigil_secret_store_up` (1 or 0) and
   `vigil_secret_store_token_expiry_seconds` (how long vigil's login has
-  left) are in the metric store.
+  left) are in the metric store, and, while contacts name secrets,
+  `vigil_contact_secrets_unreadable` (secrets the store answers for but
+  will not give) and `vigil_contact_integrations_left_out`.
 
 ## Not yet
 
-- Setting values from vigil other than the SMTP password, and other stores
-  than OpenBao and Vault.
-- The receivers' tokens (Telegram, mail, Slack) from the store. They stay
-  in files: alerts must go out even when a store is sealed, and a value
-  read before a restart is not kept across it.
+- Setting values from vigil other than the SMTP password and the alert
+  contacts' secrets, and other stores than OpenBao and Vault.
+- Keeping a value across a restart while the store is down: values are
+  never written to disk, so contacts that need one wait for the store
+  (use `_file` for a contact that must work even then).

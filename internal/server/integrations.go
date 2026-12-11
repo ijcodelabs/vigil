@@ -86,6 +86,14 @@ func (s *Server) applyRules(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("saved rules: %w", err)
 	}
+	s.withServerRules(file)
+	s.rulesStarted.Store(true)
+	return s.rules.Apply(ctx, file)
+}
+
+// withServerRules adds to the rule file the groups the server runs next to
+// it: built-in, cost, integration, SLO and history rules.
+func (s *Server) withServerRules(file *rules.File) {
 	// An alert in the rule file replaces an integration's alert of the same
 	// name, as it does a built-in one: a rule file that carries a product's
 	// own copy of its rules then alerts once, not twice.
@@ -156,8 +164,6 @@ func (s *Server) applyRules(ctx context.Context) error {
 		alignPerMinute(&file.Groups[i])
 		alignHistory(&file.Groups[i])
 	}
-	s.rulesStarted.Store(true)
-	return s.rules.Apply(ctx, file)
 }
 
 // alignPerMinute makes a group that only records per-minute amounts

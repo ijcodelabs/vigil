@@ -65,6 +65,10 @@ large fleets. Expect rough edges, and please say what you find.
   the model writes a dashboard, vigil runs its queries before drawing it,
   you change it in words, and Save keeps it as an ordinary dashboard.
   [Home](docs/home.md#views-from-a-prompt)
+- **Reports by email and share links**: a dashboard or the SLA report
+  mailed daily, weekly or monthly to people without an account, and a
+  read-only link to one dashboard that ends by itself.
+  [Dashboards](docs/dashboards.md#email-this-regularly-admins)
 
 ### Collecting
 
@@ -76,8 +80,12 @@ large fleets. Expect rough edges, and please say what you find.
   lines not worth keeping are dropped by a rule you preview first.
 - **Site checks**: HTTP, TCP, TLS and ping from any agent, with the time
   left on certificates and where the time of a request goes.
+- **Traces**: OpenTelemetry traces with request rate, errors, duration and
+  Apdex per service, a page per service with its operations ranked by
+  their share of its time, and a view of each trace.
 - **Traces**: OpenTelemetry traces with request rate, errors and duration
-  per service, a page per service, and a view of each trace.
+  per service, a page per service, and a view of each trace. Releases
+  compares a service's versions endpoint by endpoint.
 - **Runtime events**: eBPF probes, security rules evaluated on the host
   (also on how each container was started: privileged, host namespaces,
   host paths or the runtime's socket mounted), probes for a container
@@ -86,6 +94,12 @@ large fleets. Expect rough edges, and please say what you find.
   for all of it and for changed system files, new root processes and shells
   in containers, and
   captures of what happened around a detection.
+- **Entities and verdicts on security incidents**: a rule names what its
+  alerts are about (an address, a user, a host, a file); incidents about
+  the same one are linked, and each has a page with its incidents, SSH
+  attempts, proxy refusals and runtime detections. A closed security
+  incident asks whether it was real, and each rule shows its false-alarm
+  rate.
 - **Working incidents**: declare one by hand, name who leads it, change its
   severity, post updates, a timeline with the changes made around it, and
   an "I'm on it" link in every alert message; a postmortem draft from the
@@ -98,7 +112,9 @@ large fleets. Expect rough edges, and please say what you find.
   comes from your alerts (several kinds of alert per component, grouped
   under headings), notices you write, maintenance, 90 days of history;
   internal components only for signed-in users, so a public page shows
-  the services and not what is behind them. [Status page](docs/alerts.md#status-page)
+  the services and not what is behind them; email updates for anyone who
+  subscribes (double opt-in, one mail per burst of changes, one-click
+  unsubscribe). [Status page](docs/alerts.md#status-page)
 - **Maintenance windows**: planned work, once or weekly, silences the alerts
   it covers and tells their contacts once. **Ignore** keeps alerts that are
   wrong on purpose quiet until you stop it.
@@ -106,6 +122,10 @@ large fleets. Expect rough edges, and please say what you find.
   hours, with layers and overrides), who is on call now and next, the name
   on every alert a schedule covers, a page by email or Telegram when one
   starts, and escalation when nobody acknowledges. [On-call](docs/alerts.md#on-call-schedules)
+- **Errors grouped into issues**: error lines, panics, tracebacks and stack
+  traces (and failed spans with an exception) grouped by a fingerprint of
+  their type and stack, with first and last seen, counts and the release;
+  resolve one, and it alerts if it comes back. [Errors](docs/errors.md)
 - **Check-ins**: backups and cron jobs call vigil when they finish; an alert
   when one is late or reports a failure, with each run's duration and
   history.
@@ -124,6 +144,15 @@ large fleets. Expect rough edges, and please say what you find.
 - **Backtest a rule** before you save it: how often it would have fired
   over the last 1 to 7 days, how long, and what its `for` kept quiet.
   [Alerts](docs/alerts.md#backtest-how-often-would-it-have-fired)
+- **Calibration**: which rules are noisy, flapping, always firing, failing
+  or never fired, from what really happened over the last 1 to 30 days.
+  [Alerts](docs/alerts.md#calibration-which-rules-need-a-look)
+- Alerts made from a query can compare with **the same time last week**,
+  or fire when **data stops arriving**, for one series or all of it.
+- **Anomaly rules** without a threshold: fire when a value is unusual for
+  this hour and weekday, against the weeks before. **Composite rules**:
+  alerts made of other alerts (`DiskAlmostFull and not MaintenanceRunning`).
+  [Alerts](docs/alerts.md#anomaly-rules-unusual-for-this-hour-and-weekday)
 - Alertmanager inside for routing, contacts and silences, and a message to
   the contacts when someone silences an alert.
 - **Contacts you can check**: whether each one's messages get through and
@@ -146,7 +175,9 @@ large fleets. Expect rough edges, and please say what you find.
   and subagent; a **Sessions** page shows each session's prompts and cost;
   `vigil-agent claude-hook` keeps an audit trail of what it ran and what was
   refused, and shows which sessions on which machines are working, idle or
-  waiting on you, with an alert when one has waited too long.
+  waiting on you, with an alert when one has waited too long. Sessions far
+  above the usual in cost or length are marked, with an alert when a
+  session that is still going runs far past it.
   [Claude Code](docs/claude-code.md)
 - **Applications that call language models**: their OpenTelemetry spans are
   counted by model and priced with the prices you give.
@@ -174,20 +205,31 @@ large fleets. Expect rough edges, and please say what you find.
 ### Looking at it
 
 - **Web interface**: Home, Dashboards, Explore (with saved queries),
-  Services, Sessions, Alerts, Captures, Fleet, Users, Secrets, Email; admin and
+  Services, Errors, Sessions, Alerts, Captures, Fleet, Users, Secrets, Email; admin and
   viewer accounts. Three looks (dark, light and "tempest", teal on deep
   navy) and a sidebar that folds to icons, both remembered per browser;
   on a phone the pages are a row that scrolls sideways.
   [Home](docs/home.md#the-interface)
 - **Secrets from your OpenBao or Vault**: vigil logs in with an AppRole of
-  its own and reads the AI key from a KV mount, set up in the interface.
-  [Secrets](docs/secrets.md)
+  its own and reads the AI key and the alert contacts' tokens, webhook URLs
+  and passwords from a KV mount, set up in the interface; a contact's
+  secret moves there with one click and is read again every minute.
+  [Secrets](docs/secrets.md), [contacts](docs/alerts.md#secrets-from-the-secret-store)
 - **Email from vigil** through your SMTP relay, its password kept in
   OpenBao or Vault (typed on the page, vigil writes it there).
   [Email](docs/email.md)
+- **Single sign-on** through your identity provider (OpenID Connect):
+  "Sign in with …" on the sign-in page, admins chosen by the provider's
+  groups, sign-out from the provider by back-channel logout. vigil's own
+  admin account stays, so the provider is never the only way in.
+  [Single sign-on](docs/sso.md)
 - **Context and Explain on a log line** in Explore: how often lines like
   it come, the lines around it, what happened on the host then, and, with
   a language model set up, what it means. [Explore](docs/explore.md#a-lines-context)
+- **OTLP JSON in and out** in Explore: download a log line, a metric
+  query's result or a trace as an OpenTelemetry file, open such a file to
+  look at it, and see which fields the lines or spans of a query carry,
+  with their most common values. [Explore](docs/explore.md#otlp-json-in-and-out)
 - **Grafana, if you want it**: the server answers Grafana's data sources
   for metrics, logs, traces and alerts, through read-only tokens.
 - **An API** for everything the interface does.
@@ -207,8 +249,9 @@ pages under `/docs/` (the **Docs** link in the interface).
 | [Relays](docs/relay.md) | for agents that cannot reach the server |
 | [Sending from your own software](docs/agent-protocol.md) | enrol, metrics, logs, TLS for programs other than vigil-agent |
 | [Home](docs/home.md) | incidents, forecasts, AI explanations |
-| [Secrets](docs/secrets.md) | the AI key from your OpenBao or Vault |
+| [Secrets](docs/secrets.md) | the AI key and the contacts' secrets from your OpenBao or Vault |
 | [Email](docs/email.md) | the SMTP relay vigil sends its own mail through |
+| [Single sign-on](docs/sso.md) | sign-in through your identity provider (OpenID Connect) |
 | [Explore](docs/explore.md) | PromQL and LogsQL with examples, saved queries |
 | [Dashboards](docs/dashboards.md) | panels, variables, editing |
 | [Services and traces](docs/apm.md) | OpenTelemetry as the APM |

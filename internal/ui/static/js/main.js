@@ -9,13 +9,17 @@ import { Sessions } from './sessions.js';
 import { Home } from './home.js';
 import { Secrets } from './secrets.js';
 import { Email } from './email.js';
+import { SSO } from './sso.js';
 import { SLOs } from './slos.js';
+import { Errors } from './errors.js';
+import { Entity } from './security.js';
 
 const pages = [
   ['home', 'Home', Home],
   ['dashboards', 'Dashboards', Dashboards],
   ['explore', 'Explore', Explore],
   ['services', 'Services', Services],
+  ['errors', 'Errors', Errors],
   ['slos', 'SLOs', SLOs, 'slo'],
   ['sessions', 'Sessions', Sessions, 'ai'],
   ['alerts', 'Alerts', Alerts],
@@ -24,6 +28,9 @@ const pages = [
   ['users', 'Users', Users, 'admin'],
   ['secrets', 'Secrets', Secrets, 'admin'],
   ['email', 'Email', Email, 'admin'],
+  // Reached by links (an address on an incident, a field in Explore), not
+  // listed in the sidebar.
+  ['entity', 'Entity', Entity, 'hidden'],
 ];
 
 // Sidebar icons. Plain inline SVG, one per page plus the footer actions, so
@@ -35,6 +42,7 @@ const icon = {
   dashboards: html`<svg ...${S}><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg>`,
   explore: html`<svg ...${S}><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.6-3.6"/></svg>`,
   services: html`<svg ...${S}><path d="M12 3 21 8l-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg>`,
+  errors: html`<svg ...${S}><path d="M12 3.5 21 19.5H3z"/><path d="M12 10v4.5M12 17h.01"/></svg>`,
   slos: html`<svg ...${S}><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/></svg>`,
   sessions: html`<svg ...${S}><path d="M20 4H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3v3.5L11.5 16H20a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1Z"/></svg>`,
   alerts: html`<svg ...${S}><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6Z"/><path d="M10.4 19a1.8 1.8 0 0 0 3.2 0"/></svg>`,
@@ -84,7 +92,7 @@ function App() {
   if (me === null) return html`<${Login} onDone=${check} />`;
 
   const admin = me.role === 'admin';
-  const visible = pages.filter(p => !p[3] || (p[3] === 'admin' && admin) || (p[3] === 'ai' && (ai || route.parts[0] === 'sessions')) || (p[3] === 'slo' && (slos || admin || route.parts[0] === 'slos')));
+  const visible = pages.filter(p => !p[3] || (p[3] === 'admin' && admin) || (p[3] === 'ai' && (ai || route.parts[0] === 'sessions')) || (p[3] === 'slo' && (slos || admin || route.parts[0] === 'slos')) || (p[3] === 'hidden' && route.parts[0] === p[0]));
   const [id, , Page] = visible.find(p => p[0] === route.parts[0]) || visible[0];
   const logout = () => api('/api/v1/logout', { method: 'POST' }).then(() => setMe(null));
   const toggleCollapsed = () => setCollapsed(c => {
@@ -96,7 +104,7 @@ function App() {
   return html`<div class=${collapsed ? 'shell collapsed' : 'shell'}>
     <aside class="side">
       <div class="brand"><i></i><span class="brandname">vigil</span></div>
-      <nav class="nav">${visible.map(([pid, label]) =>
+      <nav class="nav">${visible.filter(p => p[3] !== 'hidden').map(([pid, label]) =>
         html`<a class=${pid === id ? 'on' : ''} href="#/${pid}"><span class="ic">${icon[pid]}</span><span class="lbl">${label}</span></a>`)}</nav>
       <span class="spacer"></span>
       <nav class="nav"><a href="/docs/" target="_blank" rel="noopener"><span class="ic">${icon.docs}</span><span class="lbl">Docs</span></a></nav>
@@ -104,7 +112,7 @@ function App() {
         <div class="whoami"><strong>${me.user}</strong> <span class="muted">${me.role}</span></div>
         ${me.version && html`<div class="version muted" title="Version of the vigil server">vigil ${me.version}</div>`}
         <div class="sidebtns">
-          ${!me.bootstrap && html`<button class="small" title="Change password" onClick=${() => setDialog('password')}><span class="ic">${icon.key}</span><span class="lbl">Password</span></button>`}
+          ${!me.bootstrap && !me.sso && html`<button class="small" title="Change password" onClick=${() => setDialog('password')}><span class="ic">${icon.key}</span><span class="lbl">Password</span></button>`}
           <button class="small" title="Switch theme (dark / light / tempest)" onClick=${cycleTheme}><span class="ic">${icon.theme}</span><span class="lbl">Theme</span></button>
           <button class="small" title="Sign out" onClick=${logout}><span class="ic">${icon.signout}</span><span class="lbl">Sign out</span></button>
           <button class="small collapse-btn" title=${collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick=${toggleCollapsed}><span class="ic">${collapsed ? icon.expand : icon.collapse}</span><span class="lbl">Collapse</span></button>
@@ -138,6 +146,7 @@ try {
 function Login({ onDone }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const { data: methods } = useLoad(() => api('/api/v1/auth/methods'));
   const submit = async e => {
     e.preventDefault();
     setBusy(true); setError(null);
@@ -153,6 +162,8 @@ function Login({ onDone }) {
     <div class="field"><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required /></div>
     <${ErrorBox} error=${error} />
     <button class="primary" disabled=${busy}>Sign in</button>
+    ${methods?.sso && html`<div class="login-or muted">or</div>
+      <a class="btn sso" href="/auth/oidc/login">Sign in with ${methods.sso.label}</a>`}
     <p class="muted" style="margin: 14px 0 0; font-size: 12.5px">On a new server, sign in as <code>admin</code> with the admin token.</p>
   </form></div>`;
 }
@@ -207,12 +218,14 @@ function Users({ me, onAccountsChanged }) {
     <div class="panel flush">${users && users.length ? html`<table>
       <thead><tr><th>User</th><th>Role</th><th></th></tr></thead>
       <tbody>${users.map(u => html`<tr>
-        <td>${u.name} ${u.name === me.user && html`<span class="muted">(you)</span>`}</td>
+        <td>${u.name} ${u.name === me.user && html`<span class="muted">(you)</span>`}
+          ${u.sso && html` <span class="muted" title="Signs in through the identity provider; its role comes from the provider's groups">· single sign-on</span>`}</td>
         <td><${Badge} kind=${u.role === 'admin' ? 'info' : 'off'}>${u.role}<//></td>
-        <td style="text-align: right"><button class="small" onClick=${() => { setFormError(null); setEdit(u); }}>Edit</button>${' '}
+        <td style="text-align: right">${!u.sso && html`<button class="small" onClick=${() => { setFormError(null); setEdit(u); }}>Edit</button>`}${' '}
           <button class="small danger" onClick=${() => remove(u.name)}>Delete</button></td>
       </tr>`)}</tbody></table>` : html`<div class="empty">No user accounts.</div>`}</div>
     <p class="muted">Admins can change rules, contacts, silences, agents and users. Viewers can look at everything except contact settings.</p>
+    <${SSO} me=${me} onChanged=${reload} />
     <${Tokens} />
     <${EvidenceGrants} />
     ${edit && html`<${Dialog} title=${edit.isNew ? 'Add user' : 'Edit ' + edit.name} onClose=${() => setEdit(null)}><form onSubmit=${save}>

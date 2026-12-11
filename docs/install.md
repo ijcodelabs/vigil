@@ -336,6 +336,9 @@ Open the server's address in a browser and sign in as `admin` with the
 yourself. From then on the admin token no longer signs in to the interface;
 it keeps working for scripts.
 
+To let people sign in through your identity provider as well, see
+[Single sign-on](sso.md); keep your own admin account anyway.
+
 ## An agent on a Linux host
 
 1. Copy the binary:

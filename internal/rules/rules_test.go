@@ -305,6 +305,7 @@ func TestParseErrors(t *testing.T) {
 		"store must be":       "groups: [{name: a, store: cold}]",
 		"metrics groups only": "groups: [{name: a, type: logs, store: history}]",
 		"records only":        "groups: [{name: a, store: history, rules: [{alert: A, expr: up}]}]",
+		"is not a type":       "groups: [{name: a, rules: [{alert: A, expr: up, annotations: {entities: 'address=instance'}}]}]",
 	} {
 		if _, err := Parse(text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want error containing %q", text, err, want)

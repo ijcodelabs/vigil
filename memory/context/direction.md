@@ -72,8 +72,8 @@ committed and opened as a PR on their word.
    exclusion is not built yet. The status page shows them (step 3).
 3. **Status page**, built 2026-11-29 at `/status`: components by alert
    matchers, notices, maintenance, 90 days; internal unless `public: true`.
-   Email subscriptions (double opt-in) can use the Email settings (built
-   2026-12-01); not built yet.
+   Email subscriptions (double opt-in, public pages only) built
+   2026-12-11 on the Email settings.
 4. **People on incidents**, built 2026-11-29: declare, owner, severity,
    updates, resolve (declared ones), a timeline with vigil's config changes;
    `ack_url` on every alert (signed, 7 days), with Escalate since on-call
@@ -151,18 +151,21 @@ Reviewed with Codex. Small PRs, in this order:
 2. Done (2026-11-12, with the rule file too): version history of the routing config, like profiles (author, time,
    restore as a new version), before secrets make a bad config harder to
    recover.
-3. Receiver secrets by reference: `api_url_secret: <use>` (and the other
+3. Done (2026-12-11, with 4 and 5; `<field>_secret: path#field`, no named
+   uses; see state.md): Receiver secrets by reference: `api_url_secret: <use>` (and the other
    `*_secret` fields) next to Alertmanager's `*_file`. The YAML keeps the
    name; the server puts the value in only in memory before `Apply`, and
    uses appear on the Secrets page (path and field, Test). Refuse unknown or
    dangling uses on save. Store down at start: the server runs, alert
    delivery says it is unavailable rather than sending to some contacts.
    Keep a test that Alertmanager's status API still shows `<secret>`.
-4. Reload when a referenced secret's KV version changes (checked each
+4. Done (the value is compared, so KV v1 works too): Reload when a referenced secret's KV version changes (checked each
    minute, fresh, not from the 5-minute cache); apply only a config that
    built cleanly, never over a working one with an unresolved reference.
    KV v1 has no version: compare a digest in memory, or document it.
-5. Optional writes from vigil into the store, off by default, only under
+5. Done (Move / type a value under Secrets in contacts, default under
+   `alerts/`; not behind a switch, the store login's policy decides):
+   Optional writes from vigil into the store, off by default, only under
    `alerts/`, with the password asked again. `OpenBao.Put` rewrites the
    whole secret: use KV v2 patch or check-and-set first.
 6. Later: a form for common contacts that writes the YAML.

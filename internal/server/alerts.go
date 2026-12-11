@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -74,18 +75,19 @@ func (s *Server) startAlerting() error {
 	s.loadServiceInfo()
 	s.loadOncall()
 	am.Annotate = s.alertAnnotations
+	s.am = am
 	conf, err := s.store.Setting(settingAlerting, alerting.DefaultConfig)
 	if err == nil {
-		err = am.Apply(conf)
+		err = s.startContacts(conf)
 	}
 	if err != nil {
 		am.Close()
+		s.am = nil
 		return fmt.Errorf("alerting config: %w", err)
 	}
 	if s.cfg.NotifySilences != nil {
 		am.NotifyAboutSilences(*s.cfg.NotifySilences)
 	}
-	s.am = am
 	s.rules = rules.NewManager(ruleBackend{s}, s.cfg.ExternalURL, s.log)
 	return nil
 }
@@ -103,6 +105,8 @@ func (s *Server) alertingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/rules/config/groups", s.viewer(s.handleRuleGroups))
 	mux.HandleFunc("POST /api/v1/rules/config/alerts", s.admin(s.addAlert))
 	mux.HandleFunc("POST /api/v1/rules/backtest", s.viewer(s.handleBacktest))
+	mux.HandleFunc("GET /api/v1/rules/calibration", s.viewer(s.handleCalibration))
+	mux.HandleFunc("POST /api/v1/rules/anomaly", s.viewer(s.handleAnomalyExpr))
 	mux.HandleFunc("GET /api/v1/rules/builtin", s.viewer(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
 		io.WriteString(w, builtinRules)
@@ -255,6 +259,16 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request, text string) 
 		http.Error(w, "invalid rules: "+err.Error(), http.StatusBadRequest)
 		return false
 	}
+	// Composite rules may name built-in and integration alerts, so the
+	// names are checked against everything that will run.
+	if slices.ContainsFunc(f.Groups, func(g rules.Group) bool { return g.Type == rules.TypeComposite }) {
+		full, _ := rules.Parse(text)
+		s.withServerRules(full)
+		if err := rules.CheckReferences(full); err != nil {
+			http.Error(w, "invalid rules: "+err.Error(), http.StatusBadRequest)
+			return false
+		}
+	}
 	if err := s.rules.Check(r.Context(), f); err != nil {
 		var qe *rules.QueryError
 		if errors.As(err, &qe) && qe.Bad {
@@ -276,14 +290,21 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request, text string) 
 }
 
 // putAlerting replaces the Alertmanager configuration (routes, receivers,
-// inhibit rules, time intervals).
+// inhibit rules, time intervals). Secrets it names in the store must all be
+// readable, or it is refused (contactsecrets.go).
 func (s *Server) putAlerting(w http.ResponseWriter, r *http.Request) {
 	text, ok := readConfigBody(w, r)
 	if !ok {
 		return
 	}
-	if err := s.am.Apply(text); err != nil {
-		http.Error(w, "invalid alerting config: "+err.Error(), http.StatusBadRequest)
+	s.cs.applyMu.Lock()
+	defer s.cs.applyMu.Unlock()
+	if err := s.applyAlerting(r.Context(), text, true); err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, errNoStore) {
+			code = http.StatusConflict
+		}
+		http.Error(w, "invalid alerting config: "+err.Error(), code)
 		return
 	}
 	if err := s.store.SaveDocument(settingAlerting, text, origin(r), author(r)); err != nil {

@@ -150,7 +150,8 @@ agent's tokens file itself (its first token is used).
 ## What you get
 
 **Services** lists every service with its request rate, share of failed
-requests, and median and 95th-percentile duration over the chosen time.
+requests, median and 95th-percentile duration and its Apdex over the
+chosen time.
 "Requests" are what a service was asked to do: its *server* and *consumer*
 spans.
 
@@ -168,11 +169,84 @@ databases, queues, outside hosts, taken from its client spans) and who
 calls it, and its stored traces: filter to failed ones, slow ones, or one
 operation.
 
+### Apdex and impact
+
+**Apdex** is one number from 0 to 1 for how satisfied a service's users
+are, over its requests (server and consumer spans):
+
+    Apdex = (satisfied + tolerating / 2) / all requests
+
+A request is *satisfied* when it took at most **T**, *tolerating* when it
+took at most 4T, and *frustrated* when it was slower or **failed** (a
+failed request counts as frustrated however fast it was). The bands:
+excellent from 0.94, good from 0.85, fair from 0.70, poor from 0.50,
+unacceptable below. The service list has a column, the service page shows
+the score with its band and the counts, and every operation in its table
+has its own score, with the service's T. Hover a score for its counts.
+
+T is 500 ms unless set: admins set it per service with its owner fields
+(**Apdex T**, 1 to 7500 ms). The counts come from the duration histogram
+the agents count from every request, whose bounds are fixed (5, 10, 25, 50,
+100, 250, 500 ms, 1, 2.5, 5, 10, 30 s). When T or 4T falls between two
+bounds, the requests in that bucket are taken as spread evenly over it and
+counted in part: the same assumption the percentiles make. The default
+500 ms is exact for T but not for 4T (2 s lies between 1 and 2.5 s). T of
+**25 ms, 250 ms or 2.5 s** puts both on bounds and is exact.
+
+**Impact** in the operations table is each request operation's share of
+the time the service spent on requests: its rate times its average
+duration. The table is sorted by it, so the operation that costs users the
+most time is on top: a rare slow one can come before a frequent fast one.
+Click **Per second** to sort by rate instead, **Impact** to go back.
+Operations the service calls itself (client and internal spans) come after
+the requests and have no impact or Apdex.
+
 **Did a change help?** on a service's page compares the time before a
 moment you give (a deploy, a configuration change) with the same time after
 it: requests, share of failures, 95th percentile, and a verdict. The same
 answer comes from the API (`GET /api/v1/verify`, see [API](api.md)) for a
 script or an agent that just made the change.
+
+### Releases
+
+**Releases** on a service's page compares one version of the service
+with another, endpoint by endpoint. The version is the resource attribute
+`service.version` the service's SDK sends (for example
+`OTEL_RESOURCE_ATTRIBUTES=service.version=1.4.2`); the agent counts every
+span under its version, as the label `service_version`.
+
+- **Versions** lists those seen in the chosen time, newest first, with when
+  each was first and last seen, its requests and its share of failures.
+  No deploy time is needed or assumed: versions are ordered by when their
+  first request was seen, not by their names, so `1.10.0` after `1.9.0`
+  and a build id work as well as a version number. A version already
+  running when the time range starts shows "before this range"; two such
+  are ordered by which stopped first.
+- **Compare** puts the newest version against the one before it, or any
+  two you pick. For the whole service and for each endpoint (its server and
+  consumer spans): requests, requests per second, share of failed requests,
+  median and 95th percentile, in both versions, with the change.
+- Each version's numbers come only from its own spans, so a rolling or
+  canary deploy, where both run side by side, compares fairly. Per second
+  is over the time each version was seen, not the whole range.
+- A change is marked (red for worse, green for better) only when it is
+  beyond noise: both versions need at least 20 requests on the endpoint
+  ("too few requests" otherwise); failures must move by at least a
+  percentage point, at least double (or halve), and the difference must be
+  unlikely to be chance (a two-proportion test at about 95%); the median
+  must move by at least 25 ms and the 95th percentile by at least 50 ms,
+  and either by at least a quarter. Endpoints only one version has show as
+  `new` or `gone`. Worse endpoints are listed first.
+- Percentiles come from the agent's duration buckets (`le` 5 ms … 30 s),
+  so two values inside one bucket are estimates. Different load in the two
+  versions' times, or other changes, are not told apart.
+
+Spans without `service.version` are counted as before and belong to no
+version. The agent keeps at most 8 versions per service at a time; more
+(a build id or commit per instance) are counted as `(other)` and cannot be
+compared, until versions not seen for an hour make room. The same
+comparison comes from the API (`GET /api/v1/services/{name}/releases`, see
+[API](api.md)).
 
 A **trace** is one request as a waterfall: every span as a bar on a common
 time axis, nested under the span that started it, coloured by service,
@@ -185,7 +259,7 @@ through OpenTelemetry attach the trace id), and a log line with a
 ### Who owns a service
 
 Under a service's name, admins can set its **owner** (a team or a person),
-a **runbook** link and a **chat channel**. Every alert whose `service`
+a **runbook** link, a **chat channel** and its **Apdex T** (above). Every alert whose `service`
 label names the service then carries them as the annotations
 `service_owner`, `runbook_url` and `chat_channel`, so a message template
 can say who to call and what to read first:
@@ -195,7 +269,7 @@ can say who to call and what to read first:
 {{ with .Annotations.runbook_url }}<a href="{{ . }}">Runbook</a>{{ end }}
 ```
 
-Emptying all three removes them.
+Emptying all four removes them.
 
 ## Counting versus storing
 
@@ -235,7 +309,7 @@ Spans share the agent's and the server's byte allowance for logs
 
 | Metric | Meaning | Labels |
 |---|---|---|
-| `traces_spans_total` | spans seen | `service`, `span_name`, `kind` (server, client, producer, consumer), `status` (ok, error) |
+| `traces_spans_total` | spans seen | `service`, `span_name`, `kind` (server, client, producer, consumer), `status` (ok, error), and `service_version` when the resource has `service.version` |
 | `traces_span_duration_seconds_bucket`, `_sum`, `_count` | how long they took | the same, plus `le` |
 | `traces_service_calls_total` | calls a service made to something else | `service`, `peer`, `status` |
 | `traces_service_call_duration_seconds_sum`, `_count` | how long those took | `service`, `peer`, `status` |
@@ -243,7 +317,10 @@ Spans share the agent's and the server's byte allowance for logs
 Internal spans (work inside a service that is neither a request nor a call
 out) are stored but not counted. A service with more than 200 different
 operation names has the rest counted as `(other)`: operation names should
-be routes like `GET /orders/{id}`, not addresses with ids in them.
+be routes like `GET /orders/{id}`, not addresses with ids in them. The
+same holds for versions: `service_version` is the version string only (cut
+to 60 characters), at most 8 per service at a time, the rest `(other)`. A
+query that sums by `service`, `span_name` or `kind` is unchanged by it.
 
 Rules worth having:
 
@@ -301,6 +378,20 @@ Grafana's Jaeger data source works against
 `https://vigil.example.com/api/v1/traces/jaeger` with the admin token as a
 bearer token.
 
+### What spans carry, and a trace as a file
+
+On a service's page, **Attributes** (next to the trace filters) lists every
+attribute the service's stored spans carry in the time range: how many
+spans have it, its type and its most common values. The names are the
+trace store's: `span_attr:http.route`, `resource_attr:host.name`, `name`,
+`status_code`. Use them in a LogsQL query over spans (above) or in an SLO
+or alert matcher.
+
+A trace's page has **Download as OTLP JSON**: the whole trace as an OTLP
+traces file, for an incident, a postmortem or a developer. Such a file, or
+one from any OpenTelemetry tool, opens under **Explore → Open a file** as a
+waterfall, without being stored ([Explore](explore.md#otlp-json-in-and-out)).
+
 ## Limits of this version
 
 - OTLP over HTTP with protobuf only; no gRPC, no JSON.
@@ -309,6 +400,9 @@ bearer token.
   (`peer.service`, `db.system`, `messaging.system`, `server.address`). A
   client span that names nothing is not shown as a dependency.
 - Traces need VictoriaTraces; there is no fallback to another store.
+- Apdex is interpolated inside a histogram bucket unless T and 4T are
+  both bucket bounds (25 ms, 250 ms, 2.5 s); a T set per operation is not
+  possible, only per service.
 - Sampling is decided when a span arrives, not after the trace is complete,
   so "store every trace in which anything failed" is not possible; the
   failed span itself is stored.

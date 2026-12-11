@@ -547,7 +547,7 @@ TLS, 25 only for a relay on the person's network without a login), the
 sender, the login, and the password (typed there: vigil writes it into the
 store; or already in the store: chosen there). Then **Send a test message**
 to the person's own address and have them confirm it arrived. Alerts do
-not depend on this; it is for vigil's own mail (on-call pages, later status
+not depend on this; it is for vigil's own mail (on-call pages, status page
 subscriptions). [Email](email.md)
 
 ### D3. On-call: schedules, paging, escalation

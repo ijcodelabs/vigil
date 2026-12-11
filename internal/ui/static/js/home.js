@@ -1,5 +1,6 @@
 import { html, useState, useEffect, api, useLoad, Badge, ErrorBox, Dialog, ago } from './lib.js';
 import { ViewPrompt } from './views.js';
+import { Related, VerdictPanel, VerdictsNeeded } from './security.js';
 
 // Home: what needs attention, what will soon, and what happened since you
 // last looked. It reads one prepared answer from the server
@@ -76,13 +77,17 @@ function IncidentRow({ inc, admin, ai, onAck, onOpen, depth = 0 }) {
   </div>`;
 }
 
-function History({ id, onClose, admin, ai, explain }) {
+// History is the incident dialog; the entity page opens it too. onOpen
+// opens another incident (a related one) in its place.
+export function History({ id, onClose, admin, ai, explain, onOpen }) {
   const { data, error, reload } = useLoad(() => api('/api/v1/incidents/' + id), [id]);
   const inc = data?.incident;
   return html`<${Dialog} title=${inc ? inc.title : 'Incident'} wide onClose=${onClose}>
     <${ErrorBox} error=${error} />
     ${inc && html`
       <p class="muted">${inc.resource} · ${inc.state} · first seen ${new Date(inc.first_seen).toLocaleString()}</p>
+      <${VerdictPanel} inc=${inc} admin=${admin} onChange=${reload} />
+      <${Related} entities=${data.entities} related=${data.related} onOpen=${onOpen} />
       <${LikelyCauses} id=${id} />
       <${Explanations} id=${id} admin=${admin} ai=${ai} start=${explain} />
       <${PortunWork} id=${id} since=${inc.first_seen} />
@@ -405,6 +410,8 @@ export function Home({ me, admin }) {
         ${showSilenced && silenced.map(row)}`}
     <//>
 
+    <${VerdictsNeeded} list=${b.need_verdict} onOpen=${open} />
+
     <${Response} />
 
     ${(b.coming.items.length > 0 || b.coming.error) && html`<${Section} title="Coming up">
@@ -440,7 +447,8 @@ export function Home({ me, admin }) {
         <span class="spacer"></span><span class="muted">${ago(r.resolved_at)}</span></div>`)}
     <//>`}
 
-    ${history && html`<${History} id=${history.id} explain=${history.explain} admin=${admin} ai=${ai} onClose=${() => setHistory(null)} />`}
+    ${history && html`<${History} key=${history.id} id=${history.id} explain=${history.explain} admin=${admin} ai=${ai} onOpen=${open}
+      onClose=${() => { setHistory(null); reload(); }} />`}
     ${ack && html`<${Ack} inc=${ack} onClose=${done => { setAck(null); if (done) reload(); }} />`}
     ${declaring && html`<${Declare} onClose=${id => { setDeclaring(false); if (id) { reload(); open(id); } }} />`}`;
 }

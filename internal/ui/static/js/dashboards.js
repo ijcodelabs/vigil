@@ -2,6 +2,7 @@ import { html, useState, useEffect, useRef, useErrorBoundary, api, useLoad, setP
 import { Chart, seriesName, useRange, rangeParams, REFRESH, parseLines } from './explore.js';
 import { TimeRange } from './timerange.js';
 import { MapView } from './map.js';
+import { ScheduleDialog, ShareDialog } from './reports.js';
 
 const UNITS = [['', 'plain number'], ['percent', 'percent (0–100)'], ['ratio', 'ratio (0–1 shown as %)'], ['bytes', 'bytes'],
   ['bytes/s', 'bytes per second'], ['seconds', 'seconds'], ['ms', 'milliseconds'], ['cores', 'CPU cores'], ['ops/s', 'per second'], ['yesno', 'yes / no (1 / 0)']];
@@ -179,7 +180,9 @@ function DashboardView({ id, params, admin }) {
       <${TimeRange} range=${range} setRange=${setRange} />
       <select aria-label="Refresh" value=${refresh} onChange=${e => setRefresh(+e.target.value)} disabled=${!range.last || !!draft}>
         ${REFRESH.map(([l, s]) => html`<option value=${s}>Refresh: ${l}</option>`)}</select>
-      ${admin && !draft && html`<button onClick=${() => setDraft(structuredClone(dash))}>Edit</button>`}
+      ${admin && !draft && html`<button onClick=${() => setDialog({ kind: 'email' })} title="Email this dashboard regularly">Email…</button>
+        <button onClick=${() => setDialog({ kind: 'share' })} title="A read-only link for someone without an account">Share…</button>
+        <button onClick=${() => setDraft(structuredClone(dash))}>Edit</button>`}
     </div>
     ${offer && !draft && html`<div class="notice row">
       <span><strong>A newer version of this dashboard comes with this vigil</strong>
@@ -224,6 +227,8 @@ function DashboardView({ id, params, admin }) {
       panel=${dialog.index < 0 ? { title: '', type: 'timeseries', w: 6, h: 3, queries: [{ expr: '' }] } : draft.panels[dialog.index]}
       onClose=${() => setDialog(null)}
       onSave=${p => { change(d => { dialog.index < 0 ? d.panels.push(p) : (d.panels[dialog.index] = p); }); setDialog(null); }} />`}
+    ${dialog?.kind === 'email' && html`<${ScheduleDialog} dashboard=${{ ...dash, id }} variables=${values} onClose=${() => setDialog(null)} />`}
+    ${dialog?.kind === 'share' && html`<${ShareDialog} dashboard=${{ ...dash, id }} range=${range} values=${values} onClose=${() => setDialog(null)} />`}
     ${dialog?.kind === 'settings' && html`<${SettingsEditor} dash=${draft} onClose=${() => setDialog(null)}
       onSave=${d => { setDraft(d); setDialog(null); }} />`}`;
 }

@@ -729,7 +729,10 @@ type Server struct {
 		Interval     *Duration `yaml:"interval"`
 		SendInterval *Duration `yaml:"send_interval"`
 	} `yaml:"delivery_checks"`
-	Storage struct {
+	// ErrorTracking groups error log lines (and failed spans with an
+	// exception, when there is a trace store) into issues; see docs/errors.md.
+	ErrorTracking ErrorTracking `yaml:"error_tracking"`
+	Storage       struct {
 		MetricsURL string `yaml:"metrics_url"`
 		LogsURL    string `yaml:"logs_url"`
 		// TracesURL is a VictoriaTraces instance; optional. Without it,
@@ -831,6 +834,24 @@ func LoadAgent(path string) (*Agent, error) {
 }
 
 var clientNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+
+// ErrorTracking is how the server finds errors and groups them into issues.
+type ErrorTracking struct {
+	// Enabled: on unless set to false.
+	Enabled *bool `yaml:"enabled"`
+	// AlertNew raises an alert for an issue seen for the first time. Off:
+	// a new deployment has many old errors, each "new" once. An issue that
+	// was resolved and comes back always alerts (a regression).
+	AlertNew bool `yaml:"alert_new"`
+	// Severity of those alerts: info, warning (default) or critical.
+	Severity string `yaml:"severity"`
+	// MaxLines is the most error lines read per pass (one a minute); the
+	// rest of a burst is counted as skipped. Default 5000.
+	MaxLines int `yaml:"max_lines"`
+	// Filter is LogsQL added to the search for error lines, to leave some
+	// out (-app:=noisy) or look at only some (env:=prod).
+	Filter string `yaml:"filter"`
+}
 
 // Costs is the server's price list. Prices are in one currency of your
 // choosing; nothing converts.
@@ -1030,6 +1051,14 @@ func LoadServer(path string) (*Server, error) {
 	}
 	if c.Storage.MetricsURL == "" || c.Storage.LogsURL == "" {
 		return nil, fmt.Errorf("%s: storage.metrics_url and storage.logs_url are required", path)
+	}
+	switch c.ErrorTracking.Severity {
+	case "", "info", "warning", "critical":
+	default:
+		return nil, fmt.Errorf("%s: error_tracking.severity is info, warning or critical", path)
+	}
+	if c.ErrorTracking.MaxLines < 0 {
+		return nil, fmt.Errorf("%s: error_tracking.max_lines cannot be negative", path)
 	}
 	if c.Listen == "" {
 		c.Listen = ":8080"

@@ -1,7 +1,8 @@
 import { html, useState, useEffect, useMemo, useRef, api, useLoad, setParams, Badge, ErrorBox, fmtNum, fmtUnit } from './lib.js';
-import { Chart, useRange, rangeParams, COLORS, parseLines } from './explore.js';
+import { Chart, useRange, rangeParams, COLORS, parseLines, Attributes } from './explore.js';
 import { TimeRange } from './timerange.js';
 import { MapView } from './map.js';
+import { Releases } from './releases.js';
 
 // Services: what applications instrumented with OpenTelemetry report.
 // The numbers come from metrics the agents count from every span; the
@@ -47,8 +48,31 @@ function timeMs(iso) {
   if (!m) return Date.parse(iso);
   return Date.parse(m[1] + 'Z') + (m[2] ? Number('0.' + m[2]) * 1000 : 0);
 }
+const n0 = v => fmtNum(Math.round(v)); // counts out of increase() are not whole
+// Apdex: a score from 0 to 1 with its band, from the server (apdex.go).
+const BAND = { excellent: 'ok', good: 'ok', fair: 'warn', poor: 'bad', unacceptable: 'bad' };
+async function apdex(from, to, service) {
+  const p = new URLSearchParams({ start: Math.floor(from), end: Math.ceil(to), ...(service ? { service } : {}) });
+  try { return (await api('/api/v1/apdex?' + p)).services || {}; } catch { return {}; }
+}
+function Apdex({ a, label }) {
+  if (!a || a.score == null) return '–';
+  const tip = `Apdex with T = ${fmtUnit(a.t_ms / 1000, 'seconds')}${a.default_t ? ' (the default)' : ''}: ` +
+    `${n0(a.satisfied)} satisfied, ${n0(a.tolerating)} tolerating, ${n0(a.frustrated)} frustrated (slow or failed) of ${n0(a.requests)}` +
+    (a.interpolated ? '. T or 4T lies between two bucket bounds; the count there is interpolated' : '');
+  return html`<span title=${tip}><${Badge} kind=${BAND[a.band] || 'info'}>${a.score.toFixed(2)}<//>${label && html` <span class="muted">${a.band}</span>`}</span>`;
+}
+
 const by = (rows, label) => Object.fromEntries(rows.map(r => [r.metric[label] ?? '', Number(r.value[1])]));
 const pct = (part, whole) => (whole > 0 ? (100 * (part || 0)) / whole : 0);
+// sortOperations puts requests (server and consumer spans) first, by their
+// impact or rate; the spans a service makes itself follow by count.
+export function sortOperations(ops, sortBy) {
+  const entry = o => (o.kind === 'server' || o.kind === 'consumer' ? 0 : 1);
+  return [...ops].sort((x, y) => entry(x) - entry(y)
+    || (entry(x) === 0 && sortBy === 'impact' ? (y.endpoint?.impact || 0) - (x.endpoint?.impact || 0) : 0)
+    || (x.kind === y.kind ? y.count - x.count : x.kind < y.kind ? 1 : -1));
+}
 
 function RangePicker({ range, setRange }) {
   return html`<${TimeRange} range=${range} setRange=${setRange} />`;
@@ -65,17 +89,18 @@ export function Services({ route, admin }) {
 // latency over the window.
 async function loadServices(from, to) {
   const w = Math.round(to - from) + 's';
-  const [all, entry, failed, p50, p95, ai] = await Promise.all([
+  const [all, entry, failed, p50, p95, ai, ap] = await Promise.all([
     instant(`sum by (service) (increase(traces_spans_total[${w}]))`, to),
     instant(`sum by (service) (increase(traces_spans_total{${ENTRY}}[${w}]))`, to),
     instant(`sum by (service) (increase(traces_spans_total{${ENTRY},status="error"}[${w}]))`, to),
     instant(`histogram_quantile(0.5, sum by (service, le) (increase(traces_span_duration_seconds_bucket{${ENTRY}}[${w}])))`, to),
     instant(`histogram_quantile(0.95, sum by (service, le) (increase(traces_span_duration_seconds_bucket{${ENTRY}}[${w}])))`, to),
     instant(`sum by (owner) (sum_over_time(ai_cost_usd_per_minute{source="application"}[${w}]))`, to).catch(() => []),
+    apdex(from, to),
   ]);
   const e = by(entry, 'service'), f = by(failed, 'service'), m = by(p50, 'service'), p = by(p95, 'service'), c = by(ai, 'owner');
   return all.map(r => r.metric.service).sort().map(name => ({
-    name, rate: (e[name] || 0) / (to - from), errors: pct(f[name], e[name]), p50: m[name], p95: p[name], entry: e[name] > 0, ai: c[name] || 0,
+    name, rate: (e[name] || 0) / (to - from), errors: pct(f[name], e[name]), p50: m[name], p95: p[name], entry: e[name] > 0, ai: c[name] || 0, apdex: ap[name],
   }));
 }
 
@@ -99,6 +124,7 @@ function ServiceList({ params }) {
       : html`<table>
         <thead><tr><th>Service</th><th style="text-align: right">Requests</th><th style="text-align: right">Errors</th>
           <th style="text-align: right">Median</th><th style="text-align: right">95th percentile</th>
+          <th style="text-align: right" title="Satisfaction from 0 to 1: requests within T count fully, within 4T half, slower or failed not at all">Apdex</th>
           ${data.some(s => s.ai > 0) && html`<th style="text-align: right" title="Model calls priced with costs.tokens, in the chosen time">AI cost</th>`}</tr></thead>
         <tbody>${data.map(s => html`<tr class="click" onClick=${() => { location.hash = '#/services/' + encodeURIComponent(s.name) + '?' + new URLSearchParams(rangeParams(range)); }}>
           <td><strong>${s.name}</strong>${!s.entry && html` <span class="muted">only calls out</span>`}</td>
@@ -106,6 +132,7 @@ function ServiceList({ params }) {
           <td class="num">${s.entry ? html`<${Badge} kind=${s.errors >= 5 ? 'bad' : s.errors > 0 ? 'warn' : 'ok'}>${s.errors.toFixed(s.errors < 10 ? 1 : 0)}%<//>` : '–'}</td>
           <td class="num">${isFinite(s.p50) ? fmtUnit(s.p50, 'seconds') : '–'}</td>
           <td class="num">${isFinite(s.p95) ? fmtUnit(s.p95, 'seconds') : '–'}</td>
+          <td class="num">${s.entry ? html`<${Apdex} a=${s.apdex} />` : '–'}</td>
           ${data.some(x => x.ai > 0) && html`<td class="num">${s.ai > 0 ? usd(s.ai) : '–'}</td>`}
         </tr>`)}</tbody></table>`}</div>`}
     <p class="muted">Requests are what a service was asked to do: its server and consumer spans. The numbers count every request;
@@ -270,7 +297,7 @@ function ServiceOwner({ name, admin }) {
     const f = new FormData(e.target);
     try {
       await api(`/api/v1/service-info/${encodeURIComponent(name)}`, { method: 'PUT',
-        body: { owner: f.get('owner'), runbook: f.get('runbook'), channel: f.get('channel') } });
+        body: { owner: f.get('owner'), runbook: f.get('runbook'), channel: f.get('channel'), apdex_ms: Number(f.get('apdex_ms')) || 0 } });
       setEditing(false); setError(null); reload();
     } catch (err) { setError(err.message); }
   };
@@ -278,6 +305,8 @@ function ServiceOwner({ name, admin }) {
     <input name="owner" defaultValue=${info.owner || ''} placeholder="Owner (team or person)" style="flex: 1" />
     <input name="runbook" defaultValue=${info.runbook || ''} placeholder="Runbook link (https://…)" style="flex: 2" />
     <input name="channel" defaultValue=${info.channel || ''} placeholder="Chat channel" style="flex: 1" />
+    <label style="margin: 0" title="Requests within T are satisfied, within 4T tolerating. 25, 250 or 2500 ms are exact; others are interpolated between bucket bounds">Apdex T
+      <input name="apdex_ms" type="number" min="0" max="7500" step="1" defaultValue=${info.apdex_ms || ''} placeholder="500" style="width: 80px" /> ms</label>
     <button type="button" onClick=${() => setEditing(false)}>Cancel</button><button class="primary">Save</button>
     <${ErrorBox} error=${error} /></form>`;
   const any = info.owner || info.runbook || info.channel;
@@ -285,7 +314,7 @@ function ServiceOwner({ name, admin }) {
     ${any ? html`${info.owner && html`Owned by <strong>${info.owner}</strong>`}
       ${info.runbook && html` · <a href=${info.runbook} target="_blank" rel="noopener">Runbook</a>`}
       ${info.channel && html` · ${info.channel}`}` : 'No owner set.'}
-    ${admin && html` · <a href="#" onClick=${e => { e.preventDefault(); setEditing(true); }}>${any ? 'Edit' : 'Set owner, runbook and channel'}</a>`}
+    ${admin && html` · <a href="#" onClick=${e => { e.preventDefault(); setEditing(true); }}>${any ? 'Edit' : 'Set owner, runbook, channel and Apdex T'}</a>`}
     ${any && html` <span title="Every alert with this service label carries these as service_owner, runbook_url and chat_channel">(also in its alerts)</span>`}</p>`;
 }
 
@@ -294,6 +323,9 @@ function ServiceView({ name, params, admin }) {
   const [errorsOnly, setErrorsOnly] = useState(params.get('errors') === '1');
   const [minMs, setMinMs] = useState(params.get('min') || '');
   const [op, setOp] = useState(params.get('op') || '');
+  // Operations by their share of the service's request time (impact) or
+  // by how often they run.
+  const [sortBy, setSortBy] = useState('impact');
   useEffect(() => { setParams(['services', encodeURIComponent(name)], { ...rangeParams(range), ...(errorsOnly ? { errors: 1 } : {}), ...(minMs ? { min: minMs } : {}), ...(op ? { op } : {}) }); }, [range, errorsOnly, minMs, op]);
   const sel = `service=${q(name)},${ENTRY}`;
 
@@ -302,7 +334,7 @@ function ServiceView({ name, params, admin }) {
     const w = Math.round(to - from) + 's';
     const step = Math.max(15, Math.ceil((to - from) / 240));
     const rw = Math.max(60, 4 * step) + 's';
-    const [rate, dur, ops, opErr, opP95, opAvg, out, outErr, outAvg, inn, ai] = await Promise.all([
+    const [rate, dur, ops, opErr, opP95, opAvg, out, outErr, outAvg, inn, ai, ap] = await Promise.all([
       matrix(`sum by (status) (rate(traces_spans_total{${sel}}[${rw}]))`, from, to),
       matrix(`label_replace(histogram_quantile(0.5, sum by (le) (rate(traces_span_duration_seconds_bucket{${sel}}[${rw}]))), "q", "median", "", "")
         or label_replace(histogram_quantile(0.95, sum by (le) (rate(traces_span_duration_seconds_bucket{${sel}}[${rw}]))), "q", "95th", "", "")
@@ -316,19 +348,22 @@ function ServiceView({ name, params, admin }) {
       instant(`sum by (peer) (increase(traces_service_call_duration_seconds_sum{service=${q(name)}}[${w}])) / sum by (peer) (increase(traces_service_call_duration_seconds_count{service=${q(name)}}[${w}]))`, to),
       instant(`sum by (service) (increase(traces_service_calls_total{peer=${q(name)}}[${w}]))`, to),
       instant(`sum by (model) (sum_over_time(ai_cost_usd_per_minute{source="application",owner=${q(name)}}[${w}]))`, to).catch(() => []),
+      apdex(from, to, name),
     ]);
     const key = r => r.metric.span_name + '\u0000' + r.metric.kind;
     const idx = rows => Object.fromEntries(rows.map(r => [key(r), Number(r.value[1])]));
     const e = idx(opErr), p = idx(opP95), a = idx(opAvg);
+    const svcApdex = ap[name];
+    const ep = Object.fromEntries((svcApdex?.endpoints || []).map(x => [x.name + '\u0000' + x.kind, x]));
     const operations = ops.map(r => ({ name: r.metric.span_name, kind: r.metric.kind, count: Number(r.value[1]), rate: Number(r.value[1]) / (to - from),
-      errors: pct(e[key(r)], Number(r.value[1])), p95: p[key(r)], avg: a[key(r)] }))
-      .filter(o => o.count > 0).sort((x, y) => (x.kind === y.kind ? y.count - x.count : x.kind < y.kind ? 1 : -1));
+      errors: pct(e[key(r)], Number(r.value[1])), p95: p[key(r)], avg: a[key(r)], endpoint: ep[key(r)] }))
+      .filter(o => o.count > 0);
     const oe = by(outErr, 'peer'), oa = by(outAvg, 'peer');
     const calls = out.map(r => ({ peer: r.metric.peer, rate: Number(r.value[1]) / (to - from), errors: pct(oe[r.metric.peer], Number(r.value[1])), avg: oa[r.metric.peer] }))
       .filter(c => c.rate > 0).sort((x, y) => y.rate - x.rate);
     const callers = inn.filter(r => Number(r.value[1]) > 0).map(r => ({ service: r.metric.service, rate: Number(r.value[1]) / (to - from) }));
     const aiCost = ai.map(r => ({ model: r.metric.model, usd: Number(r.value[1]) })).filter(r => r.usd > 0).sort((x, y) => y.usd - x.usd);
-    return { rate, dur, operations, calls, callers, aiCost };
+    return { rate, dur, operations, calls, callers, aiCost, apdex: svcApdex };
   }, [range, name], 30000);
 
   const { data: traces, error: tracesError } = useLoad(async () => {
@@ -351,6 +386,9 @@ function ServiceView({ name, params, admin }) {
   }, [range, name], 30000);
   const markers = marks?.markers || [];
   const [checkAt, setCheckAt] = useState(null);
+  // The attributes of this service's spans, for the window they were asked for.
+  const [attrsAt, setAttrsAt] = useState(null);
+  useEffect(() => { setAttrsAt(at => at && win()); }, [range]);
   const zoom = (a, b) => setRange({ from: a, to: b });
   const svc = n => html`<a href=${'#/services/' + encodeURIComponent(n) + '?' + new URLSearchParams(rangeParams(range))}>${n}</a>`;
   return html`
@@ -370,18 +408,29 @@ function ServiceView({ name, params, admin }) {
       ${data.aiCost.length > 0 && html`<p class="muted">Model calls in this time cost
         about <strong>${usd(data.aiCost.reduce((a, r) => a + r.usd, 0))}</strong>
         (${data.aiCost.map((r, i) => html`${i > 0 && ', '}${r.model} ${usd(r.usd)}`)}), at the prices in <code>costs.tokens</code>.</p>`}
+      ${data.apdex?.score != null && html`<p>Apdex <${Apdex} a=${data.apdex} label=${true} />
+        <span class="muted"> · T = ${fmtUnit(data.apdex.t_ms / 1000, 'seconds')}${data.apdex.default_t ? ' (the default; set it with the owner fields)' : ''},${' '}
+        ${n0(data.apdex.satisfied)} satisfied, ${n0(data.apdex.tolerating)} tolerating, ${n0(data.apdex.frustrated)} frustrated (slower than 4T or failed)</span></p>`}
       <h2 class="section">Operations</h2>
       <div class="panel flush"><table>
-        <thead><tr><th>Operation</th><th>Kind</th><th style="text-align: right">Per second</th><th style="text-align: right">Errors</th>
-          <th style="text-align: right">Average</th><th style="text-align: right">95th percentile</th></tr></thead>
-        <tbody>${data.operations.length === 0 && html`<tr><td colspan="6" class="empty">Nothing in this time range.</td></tr>`}
-        ${data.operations.map(o => html`<tr class=${o.kind === 'server' || o.kind === 'consumer' ? 'click' : ''}
+        <thead><tr><th>Operation</th><th>Kind</th>
+          <th style="text-align: right; cursor: pointer" onClick=${() => setSortBy('rate')}>Per second${sortBy === 'rate' ? ' ↓' : ''}</th><th style="text-align: right">Errors</th>
+          <th style="text-align: right">Average</th><th style="text-align: right">95th percentile</th>
+          <th style="text-align: right; cursor: pointer" onClick=${() => setSortBy('impact')}
+            title="Share of the service's request time (requests × average duration): what costs its users the most time">Impact${sortBy === 'impact' ? ' ↓' : ''}</th>
+          <th style="text-align: right">Apdex</th></tr></thead>
+        <tbody>${data.operations.length === 0 && html`<tr><td colspan="8" class="empty">Nothing in this time range.</td></tr>`}
+        ${sortOperations(data.operations, sortBy).map(o => html`<tr class=${o.kind === 'server' || o.kind === 'consumer' ? 'click' : ''}
             onClick=${() => (o.kind === 'server' || o.kind === 'consumer') && setOp(op === o.name ? '' : o.name)}>
           <td class="mono">${o.name}${op === o.name && html` <${Badge} kind="info">traces below<//>`}</td><td class="muted">${o.kind}</td>
           <td class="num">${fmtUnit(o.rate, 'ops/s')}</td>
           <td class="num">${o.errors > 0 ? html`<${Badge} kind=${o.errors >= 5 ? 'bad' : 'warn'}>${o.errors.toFixed(1)}%<//>` : '0%'}</td>
           <td class="num">${isFinite(o.avg) ? fmtUnit(o.avg, 'seconds') : '–'}</td>
-          <td class="num">${isFinite(o.p95) ? fmtUnit(o.p95, 'seconds') : '–'}</td></tr>`)}</tbody></table></div>
+          <td class="num">${isFinite(o.p95) ? fmtUnit(o.p95, 'seconds') : '–'}</td>
+          <td class="num">${o.endpoint ? html`<span style="display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end">
+            <span style=${`display: inline-block; height: 6px; width: ${Math.round(40 * o.endpoint.impact)}px; background: var(--accent, currentColor); opacity: .6; border-radius: 2px`}></span>
+            ${(100 * o.endpoint.impact).toFixed(o.endpoint.impact < 0.1 ? 1 : 0)}%</span>` : '–'}</td>
+          <td class="num">${o.endpoint ? html`<${Apdex} a=${{ ...o.endpoint, t_ms: data.apdex.t_ms, default_t: data.apdex.default_t }} />` : '–'}</td></tr>`)}</tbody></table></div>
       ${markers.length > 0 && html`<details class="marker-list"><summary>${markers.length} change${markers.length === 1 ? '' : 's'} in this range${marks.more ? ' (more not shown)' : ''}: items, investigations, workroom runs, profiles</summary>
         <ul>${markers.slice().reverse().map(m => html`<li><a href="#" onClick=${e => { e.preventDefault(); setCheckAt(m); }}>${new Date(m.time).toLocaleString()}</a> · ${m.title}</li>`)}</ul></details>`}
       <${CheckChange} name=${name} at=${checkAt} />
@@ -394,13 +443,19 @@ function ServiceView({ name, params, admin }) {
             <td class="num">${c.errors > 0 ? html`<${Badge} kind=${c.errors >= 5 ? 'bad' : 'warn'}>${c.errors.toFixed(1)}%<//>` : '0%'}</td>
             <td class="num">${isFinite(c.avg) ? fmtUnit(c.avg, 'seconds') : '–'}</td></tr>`)}</tbody></table></div>
         ${data.callers.length > 0 && html`<p class="muted">Called by: ${data.callers.map((c, i) => html`${i > 0 && ', '}${svc(c.service)} (${fmtUnit(c.rate, 'ops/s')})`)}</p>`}`}`}
+    <${Releases} name=${name} range=${range} win=${win} />
     <h2 class="section">Traces</h2>
     <div class="row" style="margin-bottom: 10px">
       <label style="margin: 0"><input type="checkbox" checked=${errorsOnly} onChange=${e => setErrorsOnly(e.target.checked)} /> Failed only</label>
       <label style="margin: 0">Slower than <input type="number" min="0" style="width: 90px" value=${minMs} placeholder="ms"
         onChange=${e => setMinMs(e.target.value)} aria-label="Slower than, in milliseconds" /> ms</label>
       ${op && html`<span class="chip">${op}</span><button class="small" onClick=${() => setOp('')}>All operations</button>`}
+      <span class="spacer"></span>
+      <button class="small" aria-pressed=${!!attrsAt} onClick=${() => setAttrsAt(attrsAt ? null : win())}
+        title="Every attribute this service's stored spans carry in the time range, with its most common values">Attributes</button>
     </div>
+    ${attrsAt && html`<${Attributes} kind="spans" title=${`Attributes of ${name}'s stored spans`} query=${`"resource_attr:service.name":=${q(name)}`}
+      from=${attrsAt[0]} to=${attrsAt[1]} onClose=${() => setAttrsAt(null)} />`}
     <${ErrorBox} error=${tracesError && (/no trace store/.test(tracesError) ? 'This server keeps no traces: it has no trace store (storage.traces_url). The numbers above do not need one.' : tracesError)} />
     <div class="panel flush">${tracesError ? null : !traces ? html`<div class="empty">Loading…</div>` : traces.length === 0
       ? html`<div class="empty">No stored traces match. The numbers above count every request; traces are stored for the share set by <code>otlp.traces.sample</code>, and always when they failed. A trace shows here a few seconds after it ends.</div>`
@@ -423,8 +478,44 @@ function WorkItemCost({ item }) {
     ? html` · ${cost.calls} model calls in the last 7 days, about <strong>${usd(cost.cost_usd)}</strong>` : ''}</div>`;
 }
 
+// traceModel turns a trace as the Jaeger API answers it (the trace store's,
+// or an opened OTLP file's, which the server puts in the same form) into
+// what the waterfall draws; null when it has no spans.
+export function traceModel(trace) {
+  if (!trace || trace.spans.length === 0) return null;
+  // The store answers in Jaeger's form: times in microseconds, attributes
+  // as tags, events as logs, the service under the span's process.
+  const tagMap = tags => Object.fromEntries((tags || []).map(t => [t.key, String(t.value)]));
+  const all = trace.spans.map(sp => {
+    const tags = tagMap(sp.tags), proc = trace.processes[sp.processID] || {};
+    const parent = (sp.references || []).find(r => r.refType === 'CHILD_OF');
+    const fields = { ...tags };
+    delete fields.error;
+    for (const [k, v] of Object.entries(tagMap(proc.tags))) fields['resource: ' + k] = v;
+    const events = (sp.logs || []).map(l => tagMap(l.fields));
+    const exc = events.find(e => e.event === 'exception');
+    if (exc) for (const k of ['exception.type', 'exception.message', 'exception.stacktrace']) if (exc[k]) fields[k] = exc[k];
+    if (events.length) fields.events = String(events.length);
+    return { span_id: sp.spanID, parent_span_id: parent && parent.spanID, name: sp.operationName, service: proc.serviceName || 'unknown',
+      start: sp.startTime / 1000, dur: sp.duration / 1000, failed: tags.error === 'true', fields, children: [] };
+  });
+  const byId = new Map(all.map(s => [s.span_id, s]));
+  const roots = [];
+  for (const s of all) {
+    const parent = s.parent_span_id && byId.get(s.parent_span_id);
+    if (parent) parent.children.push(s); else { s.orphan = !!s.parent_span_id; roots.push(s); }
+  }
+  const order = [];
+  const walk = (s, depth) => { s.depth = depth; order.push(s); s.children.sort((a, b) => a.start - b.start).forEach(c => walk(c, depth + 1)); };
+  roots.sort((a, b) => a.start - b.start).forEach(r => walk(r, 0));
+  const t0 = Math.min(...all.map(s => s.start)), t1 = Math.max(...all.map(s => s.start + s.dur));
+  const services = [...new Set(all.map(s => s.service))].sort();
+  return { order, t0, total: Math.max(t1 - t0, 0.001), services, root: roots.find(r => !r.orphan) || roots[0],
+    errors: all.filter(s => s.failed).length, partial: roots.some(r => r.orphan),
+    workItem: all.map(s => s.fields['work_item.key'] || s.fields['resource: work_item.key']).find(Boolean) };
+}
+
 function TraceView({ id, params }) {
-  const [open, setOpen] = useState(null);
   const { data: trace, error } = useLoad(async () => {
     if (!/^[0-9a-f]{16,32}$/.test(id)) throw new Error('This is not a trace id.');
     const r = await api('/api/v1/traces/jaeger/api/traces/' + id);
@@ -432,39 +523,7 @@ function TraceView({ id, params }) {
   }, [id]);
   const { data: cost } = useLoad(() => spanCost('trace=' + id), [id]);
 
-  const view = useMemo(() => {
-    if (!trace || trace.spans.length === 0) return null;
-    // The store answers in Jaeger's form: times in microseconds, attributes
-    // as tags, events as logs, the service under the span's process.
-    const tagMap = tags => Object.fromEntries((tags || []).map(t => [t.key, String(t.value)]));
-    const all = trace.spans.map(sp => {
-      const tags = tagMap(sp.tags), proc = trace.processes[sp.processID] || {};
-      const parent = (sp.references || []).find(r => r.refType === 'CHILD_OF');
-      const fields = { ...tags };
-      delete fields.error;
-      for (const [k, v] of Object.entries(tagMap(proc.tags))) fields['resource: ' + k] = v;
-      const events = (sp.logs || []).map(l => tagMap(l.fields));
-      const exc = events.find(e => e.event === 'exception');
-      if (exc) for (const k of ['exception.type', 'exception.message', 'exception.stacktrace']) if (exc[k]) fields[k] = exc[k];
-      if (events.length) fields.events = String(events.length);
-      return { span_id: sp.spanID, parent_span_id: parent && parent.spanID, name: sp.operationName, service: proc.serviceName || 'unknown',
-        start: sp.startTime / 1000, dur: sp.duration / 1000, failed: tags.error === 'true', fields, children: [] };
-    });
-    const byId = new Map(all.map(s => [s.span_id, s]));
-    const roots = [];
-    for (const s of all) {
-      const parent = s.parent_span_id && byId.get(s.parent_span_id);
-      if (parent) parent.children.push(s); else { s.orphan = !!s.parent_span_id; roots.push(s); }
-    }
-    const order = [];
-    const walk = (s, depth) => { s.depth = depth; order.push(s); s.children.sort((a, b) => a.start - b.start).forEach(c => walk(c, depth + 1)); };
-    roots.sort((a, b) => a.start - b.start).forEach(r => walk(r, 0));
-    const t0 = Math.min(...all.map(s => s.start)), t1 = Math.max(...all.map(s => s.start + s.dur));
-    const services = [...new Set(all.map(s => s.service))].sort();
-    return { order, t0, total: Math.max(t1 - t0, 0.001), services, root: roots.find(r => !r.orphan) || roots[0],
-      errors: all.filter(s => s.failed).length, partial: roots.some(r => r.orphan),
-      workItem: all.map(s => s.fields['work_item.key'] || s.fields['resource: work_item.key']).find(Boolean) };
-  }, [trace]);
+  const view = useMemo(() => traceModel(trace), [trace]);
 
   const none = /no trace store/.test(error || '');
   if (error) return html`<div class="head"><a href="#/services">← Services</a><h1>Trace</h1></div>
@@ -476,7 +535,9 @@ function TraceView({ id, params }) {
   return html`
     <div class="head"><a href=${'#/services/' + encodeURIComponent(view.root.service)}>← ${view.root.service}</a>
       <h1>${view.root.name}</h1>${view.errors > 0 && html`<${Badge} kind="bad">${view.errors} failed<//>`}<span class="spacer"></span>
-      <a class="btn" href=${`#/explore/logs?q=${encodeURIComponent(`trace_id:=${q(id)}`)}&from=${Math.floor(view.t0 / 1000) - 60}&to=${Math.ceil((view.t0 + view.total) / 1000) + 60}`}>Logs of this trace</a></div>
+      <a class="btn" href=${`#/explore/logs?q=${encodeURIComponent(`trace_id:=${q(id)}`)}&from=${Math.floor(view.t0 / 1000) - 60}&to=${Math.ceil((view.t0 + view.total) / 1000) + 60}`}>Logs of this trace</a>
+      <a class="btn" href=${'/api/v1/otlp/export/traces/' + id} download=${`trace-${id}.otlp.json`}
+        title="The whole trace as an OTLP JSON file (ExportTraceServiceRequest), for an incident, a postmortem or a developer">Download as OTLP JSON</a></div>
     <div class="panel">
       <div><strong>${ms(view.total)}</strong> · ${view.order.length} spans · ${new Date(view.t0).toLocaleString()} · <span class="mono muted">${id}</span></div>
       ${cost && html`<div style="margin-top: 6px" title=${cost.limits.join(' ')}>${cost.calls} model call${cost.calls === 1 ? '' : 's'},
@@ -485,6 +546,16 @@ function TraceView({ id, params }) {
       <div style="margin-top: 6px">${view.services.map(s => html`<span class="chip"><span class="dot" style="background: ${color(s)}"></span>${s}</span>`)}</div>
       ${view.partial && html`<div class="muted" style="margin-top: 6px">Part of this trace is missing: some spans' parents were not stored (not sampled, not sent yet, or sent to a server that does not keep traces).</div>`}
     </div>
+    <${Waterfall} view=${view} />
+    <p class="muted">Bars share one time axis, from the start of the first span to the end of the last. Click a span for everything it recorded.</p>`;
+}
+
+// Waterfall draws a traceModel: a bar per span on one time axis; a click
+// on a span shows everything it recorded.
+export function Waterfall({ view }) {
+  const [open, setOpen] = useState(null);
+  const color = s => COLORS[view.services.indexOf(s) % COLORS.length];
+  return html`
     <div class="panel flush waterfall">
       ${view.order.map(s => html`
         <div class="span ${s.failed ? 'failed' : ''} ${open === s.span_id ? 'open' : ''}" onClick=${() => setOpen(open === s.span_id ? null : s.span_id)}>
@@ -507,6 +578,5 @@ function TraceView({ id, params }) {
           ${Object.entries(s.fields).filter(([, v]) => v !== '').sort().map(([k, v]) => html`<tr><td>${k}</td>
             <td>${k === 'exception.stacktrace' ? html`<pre>${v}</pre>` : v}</td></tr>`)}
         </table></div>`}`)}
-    </div>
-    <p class="muted">Bars share one time axis, from the start of the first span to the end of the last. Click a span for everything it recorded.</p>`;
+    </div>`;
 }

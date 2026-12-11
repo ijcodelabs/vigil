@@ -229,6 +229,11 @@ sshd runs nearly everywhere; switch it on where you want it. Its alerts:
 | `SshRootLogin` | warning | root logged in over SSH |
 | `SshPasswordLogin` | warning | someone logged in with a password; where passwords are normal, turn it off in the rule file |
 
+All four carry the label `category: security` and name the address and
+host (and, for password logins, the user) as [entities](security.md#entities):
+their incidents ask for a verdict when closed and are linked to other
+incidents about the same address.
+
 HAProxy needs no exporter: it has one built in (2.0 and newer). Give it a
 frontend for it, reachable by the agent only, and point `metrics_target`
 at that:

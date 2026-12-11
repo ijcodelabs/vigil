@@ -72,8 +72,10 @@ type Server struct {
 	metrics  *url.URL
 	history  *url.URL // nil: no long-term store (history.go)
 	logs     *url.URL
-	traces   *url.URL // nil: no trace store
-	vault    vault    // the secret store set up in the interface (secrets.go)
+	sso      ssoState       // single sign-on (sso.go)
+	traces   *url.URL       // nil: no trace store
+	vault    vault          // the secret store set up in the interface (secrets.go)
+	cs       contactSecrets // the contacts' secrets read from the store (contactsecrets.go)
 	am       *alerting.Alertmanager
 	maintMu  sync.Mutex // one syncMaintenance at a time
 	ignoreMu sync.Mutex // one syncIgnores at a time
@@ -85,6 +87,7 @@ type Server struct {
 	telegramAPI string
 	pageMu      sync.Mutex   // one paging look at a time (paging.go)
 	live        liveSessions // AI coding sessions now (agentsessions.go)
+	outliers    outlierCache // unusual AI coding sessions (sessionoutliers.go)
 	rules       *rules.Manager
 	runCtx      context.Context // lifetime of the rule loops
 	logins      loginLimiter
@@ -115,9 +118,20 @@ type Server struct {
 	comingState   atomic.Pointer[comingState] // forecasts.go
 	spendState    atomic.Pointer[Spend]
 	// ai explains incidents (explain.go); nil when no provider is set up.
-	ai      ai.Provider
-	views   viewState   // views.go: turns in flight
-	markers markerCache // markers.go
+	ai ai.Provider
+
+	// Status page subscriptions (statussubs.go): the subscribe limits, a
+	// kick to send the outbox now, and since when news has been waiting.
+	subLimits     windowCounter
+	statusKick    chan struct{}
+	statusPending time.Time
+	views         viewState      // views.go: turns in flight
+	markers       markerCache    // markers.go
+	errScan       errorScanState // errors.go
+	// reportMu keeps the report loop's passes apart (reports.go); shares
+	// limits and caches the share link pages (shares.go).
+	reportMu sync.Mutex
+	shares   shareState
 }
 
 func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
@@ -168,6 +182,9 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 		err = initStatusPage(st.db)
 	}
 	if err == nil {
+		err = initStatusSubs(st.db)
+	}
+	if err == nil {
 		err = initPostmortems(st.db)
 	}
 	if err == nil {
@@ -185,6 +202,10 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	if err == nil {
 		err = initEscalation(st.db)
 	}
+	if err == nil {
+		err = initErrors(st.db)
+		err = initReports(st.db)
+	}
 	if err != nil {
 		st.Close()
 		return nil, fmt.Errorf("store: %w", err)
@@ -195,7 +216,8 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 		limiter: ingestLimiter{buckets: map[string]*bucket{}},
 		series:  seriesLimiter{agents: map[string]*seriesSeen{}},
 		tokens:  map[string]string{}, touched: map[string]touchState{},
-		http: &http.Client{Timeout: 30 * time.Second}}
+		statusKick: make(chan struct{}, 1),
+		http:       &http.Client{Timeout: 30 * time.Second}}
 	s.openVault()
 	if a := cfg.AI; a.Provider == "anthropic" {
 		key := ai.FileKey(a.APIKeyFile)
@@ -261,11 +283,13 @@ func (s *Server) Handler() http.Handler {
 	s.authRoutes(mux)
 	s.fleetRoutes(mux)
 	s.briefingRoutes(mux)
+	s.entityRoutes(mux)
 	s.explainRoutes(mux)
 	s.viewRoutes(mux)
 	s.logLineRoutes(mux)
 	s.secretRoutes(mux)
 	s.emailRoutes(mux)
+	s.ssoRoutes(mux)
 
 	s.historyRoutes(mux)
 
@@ -302,6 +326,12 @@ func (s *Server) Handler() http.Handler {
 		r.URL.Path, r.URL.RawPath = "/select/logsql/"+op, ""
 		logProxy.ServeHTTP(w, r)
 	})
+	// Live tail has its own handler (logtail.go): it outlives the write
+	// timeout and keeps a quiet stream open.
+	for _, m := range []string{"GET", "POST"} {
+		mux.HandleFunc(m+" /api/v1/logs/tail", s.handleLogsTail(true))
+		mux.HandleFunc(m+" /select/logsql/tail", s.handleLogsTail(false))
+	}
 	mux.HandleFunc("GET /api/v1/logs/{op}", logQuery)
 	mux.HandleFunc("POST /api/v1/logs/{op}", logQuery)
 	// The same under the log store's own paths, for tools that expect to
@@ -311,6 +341,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /select/logsql/{op}", logQuery)
 	mux.HandleFunc("POST /api/v1/logs", s.ingest(s.bounded(s.handleLogs)))
 	s.traceRoutes(mux)
+	s.otlpJSONRoutes(mux)
 	s.alertingRoutes(mux)
 	s.securityRoutes(mux)
 	s.enrollRoutes(mux)
@@ -323,8 +354,11 @@ func (s *Server) Handler() http.Handler {
 	s.evidenceGrantRoutes(mux)
 	s.deliveryRoutes(mux)
 	s.agentSessionRoutes(mux)
+	s.sessionOutlierRoutes(mux)
 	s.contactRoutes(mux)
+	s.contactSecretRoutes(mux)
 	s.verifyRoutes(mux)
+	s.releaseRoutes(mux)
 	s.spanCostRoutes(mux)
 	s.markerRoutes(mux)
 	s.identityRoutes(mux)
@@ -333,10 +367,15 @@ func (s *Server) Handler() http.Handler {
 	s.oncallRoutes(mux)
 	s.pagingRoutes(mux)
 	s.statusRoutes(mux)
+	s.statusSubsRoutes(mux)
 	s.incidentWorkRoutes(mux)
 	s.postmortemRoutes(mux)
 	s.serviceInfoRoutes(mux)
+	s.apdexRoutes(mux)
 	s.ignoreRoutes(mux)
+	s.errorRoutes(mux)
+	s.reportRoutes(mux)
+	s.shareRoutes(mux)
 	mux.Handle("GET /docs/", ui.DocsHandler())
 	mux.Handle("/", ui.Handler())
 	return s.hardened(traced(mux))
@@ -478,11 +517,15 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.vaultLoop(ctx)
 	go s.deliveryLoop(ctx)
 	go s.checkinLoop(ctx)
+	go s.errorLoop(ctx)
 	go s.maintenanceLoop(ctx)
 	go s.statusLoop(ctx)
+	go s.statusMailLoop(ctx)
 	go s.pagingLoop(ctx)
 	go s.checkLoop(ctx)
 	go s.liveSessionLoop(ctx)
+	go s.sessionCostLoop(ctx)
+	go s.reportLoop(ctx)
 	go func() { // rollouts move on by themselves
 		t := time.NewTicker(10 * time.Second)
 		defer t.Stop()

@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/ijcodelabs/vigil/internal/alerting"
 	"github.com/ijcodelabs/vigil/internal/model"
 	"github.com/ijcodelabs/vigil/internal/promwire"
 	"github.com/ijcodelabs/vigil/internal/secrets"
@@ -43,6 +44,7 @@ var secretUses = []secretUse{
 	{"ai_api_key", "AI provider key", "Explain on the Home page and in Explore"},
 	{"smtp_password", "SMTP password", "Email from vigil (Settings > Email)"},
 	{"telegram_bot_token", "Telegram bot token", "On-call pages to Telegram (Alerts > On-call)"},
+	{"oidc_client_secret", "Single sign-on client secret", "Sign-in through an identity provider (Users > Single sign-on)"},
 }
 
 type vault struct {
@@ -128,7 +130,8 @@ func (s *Server) aiKeySource() string {
 }
 
 // vaultLoop keeps the store's login alive and its health in the metric
-// store: vigil_secret_store_up, and how long the login has left.
+// store: vigil_secret_store_up, and how long the login has left. It also
+// reads the contacts' secrets again (contactsecrets.go).
 func (s *Server) vaultLoop(ctx context.Context) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
@@ -155,6 +158,7 @@ func (s *Server) vaultLoop(ctx context.Context) {
 				s.log.Warn("the secret store does not answer; the last values read are used", "err", h.Error)
 			}
 		}
+		s.refreshContacts(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -175,6 +179,14 @@ func (s *Server) confirmPassword(w http.ResponseWriter, r *http.Request, passwor
 	ok := false
 	if p.Bootstrap || p.User == "admin-token" { // signed in with the admin token: it is the password
 		ok = sameToken(password, s.cfg.AdminToken)
+	} else if p.SSO {
+		// No password in vigil: a fresh sign-in at the provider stands in
+		// for it.
+		if at, err := s.store.SessionCreated(p.session); err == nil && !at.IsZero() && time.Since(at) < ssoConfirmWindow {
+			return true
+		}
+		http.Error(w, "your account signs in through single sign-on: sign out, sign in again, and repeat this within 10 minutes", http.StatusForbidden)
+		return false
 	} else if hash, _, found, err := s.store.UserAuth(p.User); err == nil && found {
 		ok = bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 	}
@@ -343,6 +355,14 @@ func (s *Server) handleStoreRemove(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Password string }
 	if !readJSON(w, r, &in) || !s.confirmPassword(w, r, in.Password) {
 		return
+	}
+	// Contacts would keep working on the values in memory, and stop at the
+	// next restart: refused while the configuration names secrets.
+	if text, err := s.store.Setting(settingAlerting, ""); err == nil {
+		if refs, _ := alerting.SecretRefs(text); len(refs) > 0 {
+			http.Error(w, fmt.Sprintf("the alerting contacts read %d secret(s) from this store: write them into the contacts again first (Alerts > Contacts & routing)", len(refs)), http.StatusConflict)
+			return
+		}
 	}
 	err := s.store.SetSetting(settingStore, "")
 	if err == nil {

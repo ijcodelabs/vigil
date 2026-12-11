@@ -15,6 +15,9 @@ params:
   waiting_minutes:
     default: "10"
     description: A Claude Code session that has waited this many minutes for its owner (a permission prompt or a question) raises an alert, so it reaches them where they are. Needs the PermissionRequest and Notification hooks (docs, Claude Code).
+  outlier_factor:
+    default: "2"
+    description: A session that is still going and has already cost this many times the 95th percentile of whole sessions of the last 30 days raises a warning (needs at least 20 sessions in those days).
   billing:
     default: api
     description: "How this Claude Code use is paid: api (an API key, paid per token) or subscription (Pro, Max, Team or Enterprise seats). Subscription use is shown on the AI costs dashboard apart from what is billed, as what it would cost through the API."
@@ -40,6 +43,15 @@ rules:
         labels: {severity: info}
         annotations:
           summary: 'Claude Code on {{ $labels.agent }} ({{ $labels.project }}) has waited {{ $value | humanizeDuration }} for {{ $labels.waiting_for }}'
+      # Written by the server from the events (Sessions page, Unusual
+      # sessions): each running session's cost so far, and the 95th
+      # percentile of whole sessions of the last 30 days. The value is how
+      # many times that percentile the session has cost.
+      - alert: ClaudeCodeSessionCostOutlier
+        expr: max by (agent, session_id, user_email) (vigil_ai_session_cost_usd{tool="claude_code"}) / scalar(max(vigil_ai_session_cost_p95_usd{tool="claude_code"})) > ${outlier_factor}
+        labels: {severity: warning}
+        annotations:
+          summary: 'A Claude Code session of {{ $labels.user_email }} on {{ $labels.agent }} that is still going has cost {{ $value | printf "%.1f" }} times what 95% of sessions of the last 30 days cost (session {{ $labels.session_id }})'
   # Claude Code's share of the common cost metric (see the AI costs dashboard).
   - name: costs
     interval: 1m

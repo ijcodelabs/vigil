@@ -2,9 +2,14 @@ package mail
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net"
+	"net/mail"
 	"strconv"
 	"strings"
 	"testing"
@@ -109,7 +114,8 @@ func TestSend(t *testing.T) {
 	set := Settings{Host: host, Port: p, Security: "none", Username: "vigil", From: "Vigil <vigil@example.com>", Hello: "vigil.example.com"}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err := Send(ctx, set, "placeholder-password", Message{To: []string{"Ops <ops@example.com>"}, Subject: "Test from vigil – ok", Body: "line one\n.dot line\n"})
+	err := Send(ctx, set, "placeholder-password", Message{To: []string{"Ops <ops@example.com>"}, Subject: "Test from vigil – ok", Body: "line one\n.dot line\n",
+		Headers: map[string]string{"List-Unsubscribe": "<https://vigil.example.com/status/unsubscribe/x>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +127,8 @@ func TestSend(t *testing.T) {
 		t.Errorf("envelope: %q %q", res["from"], res["rcpt"])
 	}
 	data := res["data"]
-	for _, want := range []string{"From: \"Vigil\" <vigil@example.com>\r\n", "To: ops@example.com\r\n", "Subject: =?utf-8?q?", "@example.com>\r\n", "\r\n\r\nline one\r\n..dot line\r\n"} {
+	for _, want := range []string{"From: \"Vigil\" <vigil@example.com>\r\n", "To: ops@example.com\r\n", "Subject: =?utf-8?q?", "@example.com>\r\n", "\r\n\r\nline one\r\n..dot line\r\n",
+		"List-Unsubscribe: <https://vigil.example.com/status/unsubscribe/x>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("message lacks %q:\n%s", want, data)
 		}
@@ -133,7 +140,51 @@ func TestSendRefusesBadInput(t *testing.T) {
 	if err := Send(context.Background(), set, "", Message{To: []string{"x@example.com"}, Subject: "a\r\nBcc: y@example.com"}); err == nil || !strings.Contains(err.Error(), "subject") {
 		t.Errorf("subject with a line break: %v", err)
 	}
+	for _, h := range []map[string]string{{"Bcc": "y@example.com"}, {"X-A": "b\r\nBcc: y@example.com"}, {"Bad Name": "x"}} {
+		if err := Send(context.Background(), set, "", Message{To: []string{"x@example.com"}, Headers: h}); err == nil || !strings.Contains(err.Error(), "header") {
+			t.Errorf("header %v: %v", h, err)
+		}
+	}
 	if err := Send(context.Background(), set, "", Message{To: []string{"nobody"}}); err == nil {
 		t.Error("bad recipient accepted")
+	}
+}
+
+// A message with an HTML version is multipart/alternative: text first,
+// HTML second, both readable back by a standard MIME parser, with no line
+// over SMTP's limit however long the HTML's lines are.
+func TestComposeHTML(t *testing.T) {
+	from, _ := mail.ParseAddress("vigil <vigil@example.com>")
+	long := "<p>" + strings.Repeat("x", 3000) + "</p>"
+	raw := compose(from, []string{"ops@example.com"}, Message{Subject: "Report", Body: "Plain ünïcode\n", HTML: "<b>Bold</b> ünïcode\n" + long}, time.Now())
+	for _, l := range strings.Split(string(raw), "\r\n") {
+		if len(l) > 998 {
+			t.Fatalf("a line of %d characters", len(l))
+		}
+	}
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mt, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil || mt != "multipart/alternative" {
+		t.Fatalf("content type %q %v", mt, err)
+	}
+	r := multipart.NewReader(msg.Body, params["boundary"])
+	var got []string
+	for {
+		p, err := r.NextPart() // decodes quoted-printable by itself
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(p)
+		got = append(got, p.Header.Get("Content-Type")+"|"+string(b))
+	}
+	if len(got) != 2 || got[0] != "text/plain; charset=utf-8|Plain ünïcode\r\n" ||
+		!strings.HasPrefix(got[1], "text/html; charset=utf-8|<b>Bold</b> ünïcode\r\n<p>xxx") || !strings.HasSuffix(got[1], "x</p>") {
+		t.Errorf("parts: %q", got)
 	}
 }

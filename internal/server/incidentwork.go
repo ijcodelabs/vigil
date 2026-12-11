@@ -178,12 +178,17 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// ackKey is the secret the links are signed with, made once per server.
-func (s *Server) ackKey() []byte {
-	k, err := s.store.Setting("ack_link_key", "")
+// ackKey is the secret the acknowledge links are signed with.
+func (s *Server) ackKey() []byte { return s.linkKey("ack_link_key") }
+
+// linkKey is a secret for signing links, made once per server and kept
+// in the setting named; each kind of link has its own, so one kind of
+// token is never taken for another.
+func (s *Server) linkKey(setting string) []byte {
+	k, err := s.store.Setting(setting, "")
 	if err == nil && k == "" {
 		k = randomToken() + randomToken()
-		if s.store.SetSetting("ack_link_key", k) != nil {
+		if s.store.SetSetting(setting, k) != nil {
 			return nil
 		}
 	}
@@ -198,30 +203,39 @@ type ackClaim struct {
 	Expires int64  `json:"e"`
 }
 
-func signAck(key []byte, c ackClaim) string {
-	body, _ := json.Marshal(c)
+func signAck(key []byte, c ackClaim) string { return signLink(key, c) }
+
+func verifyAck(key []byte, token string, now time.Time) (ackClaim, bool) {
+	var c ackClaim
+	if !readLink(key, token, &c) || now.Unix() > c.Expires {
+		return c, false
+	}
+	return c, true
+}
+
+// signLink makes a token of a claim: its JSON and an HMAC-SHA256 of it,
+// both base64url, joined by a dot.
+func signLink(key []byte, claim any) string {
+	body, _ := json.Marshal(claim)
 	mac := hmac.New(sha256.New, key)
 	mac.Write(body)
 	return base64.RawURLEncoding.EncodeToString(body) + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-func verifyAck(key []byte, token string, now time.Time) (ackClaim, bool) {
-	var c ackClaim
+// readLink checks a token's signature and reads its claim into out.
+func readLink(key []byte, token string, out any) bool {
 	body64, sig64, ok := strings.Cut(token, ".")
 	if !ok || len(key) == 0 {
-		return c, false
+		return false
 	}
 	body, err1 := base64.RawURLEncoding.DecodeString(body64)
 	sig, err2 := base64.RawURLEncoding.DecodeString(sig64)
 	if err1 != nil || err2 != nil {
-		return c, false
+		return false
 	}
 	mac := hmac.New(sha256.New, key)
 	mac.Write(body)
-	if !hmac.Equal(sig, mac.Sum(nil)) || json.Unmarshal(body, &c) != nil || now.Unix() > c.Expires {
-		return c, false
-	}
-	return c, true
+	return hmac.Equal(sig, mac.Sum(nil)) && json.Unmarshal(body, out) == nil
 }
 
 // ackAnnotations gives each alert its acknowledge link, as the annotation

@@ -48,17 +48,56 @@ Traces: `GET /api/v1/traces/jaeger/api/…` (the trace store's Jaeger query
 API) and `GET` `POST /api/v1/traces/query` (LogsQL over spans); see
 [Services and traces](apm.md#finding-traces-yourself).
 
+### Which fields exist
+
+| | |
+|---|---|
+| `POST /api/v1/attributes/logs` | every field of the log lines a LogsQL `query` matches between `start` and `end` (Unix seconds or RFC 3339): how many lines carry it, a type guessed from its values (`number`, `bool`, `string`) and its five most common values with counts |
+| `POST /api/v1/attributes/spans` | the same over the trace store's spans (`span_attr:…`, `resource_attr:…`, `name`, …); 501 without a trace store |
+
+The answer is `{"total", "attributes": [{"name", "hits", "type", "values":
+[{"value", "hits"}]}], "more", "errors"}`, the 40 most common fields; `more`
+counts the rest, `errors` names a field whose values the store would not
+count. The store's own fields (`_msg`, `_time`, `_stream`, `_stream_id`)
+are left out. It costs one query to the store per field.
+
+### OTLP JSON
+
+Files in OTLP's JSON encoding (the OTLP/HTTP JSON form: camelCase names,
+trace and span ids in hex, 64-bit numbers as strings, enums as numbers).
+
+| | |
+|---|---|
+| `POST /api/v1/otlp/export/logs` | `{"lines": [ … ]}`, lines as `/api/v1/logs/query` answers them (up to 5000), as an `ExportLogsServiceRequest`: a resource per stream (`service` back to `service.name`, the agent as `vigil.agent`), a scope per `logger`, `level` as severity, `trace_id`/`span_id` as the record's ids, the other fields as string attributes |
+| `POST /api/v1/otlp/export/metrics` | `query`, `start`, `end`, `step`: the range query's result as an `ExportMetricsServiceRequest`, one gauge per metric name with the series' labels as attributes and the query as its description. Up to 2000 series and 500 000 points |
+| `GET /api/v1/otlp/export/traces/{id}` | the whole trace from the trace store as an `ExportTraceServiceRequest`, read through its Jaeger API (times in microseconds; `span.kind`, `otel.status_code`, `otel.scope.name` back to their OTLP fields) |
+| `POST /api/v1/otlp/import` | the body is an OTLP JSON file, up to 10 MB: one export request, or one per line as a collector's file exporter writes them, of any of the three kinds. Nothing is stored; the answer is `{"logs": [lines as /logs/query answers them], "logs_total", "metrics": [series as /query_range answers them], "from", "to", "traces": [traces as the Jaeger API answers them], "notes"}`, named as the OTLP receiver would have named them. A file that is not OTLP JSON gets a 400 that says why |
+
+Ids written in base64 (what protobuf's own JSON mapping writes) are read
+too. The export routes answer with `Content-Disposition: attachment`.
+
+```bash
+curl -H "Authorization: Bearer $T" -OJ https://vigil/api/v1/otlp/export/traces/4bf92f3577b34da6a3ce929d0e0e4736
+curl -H "Authorization: Bearer $T" -OJ --data-urlencode 'query=up' -d start=1765440000 -d end=1765443600 -d step=60 https://vigil/api/v1/otlp/export/metrics
+curl -H "Authorization: Bearer $T" --data-binary @trace.otlp.json https://vigil/api/v1/otlp/import
+```
+
 ## Rules and alerts
 
 | | |
 |---|---|
 | `GET` `PUT /api/v1/rules/config` | the rule file (YAML). `PUT` replaces it; refused with the reason if invalid |
 | `GET /api/v1/rules` | groups, each rule's health and alerts |
+| `GET /api/v1/rules/calibration?range=1d\|7d\|30d` | how each alert rule behaved, from the `ALERTS` series: `rules` (each: `alert`, `group`, `type`, `severity`, `query`, `for`, `health`, `error`, `firings`, `flaps`, `blips`, `series`, `firing_seconds`, `share`, `median_seconds`, `last_firing`, `verdicts`: `failing`, `always`, `noisy`, `flapping`, `never`), `step_seconds`, `flaps_counted` |
 | `POST /api/v1/rules/backtest` | `{"expr", "for"?, "keep_firing_for"?, "interval"?, "hours"?}`: how often a metric alert rule would have fired over the last `hours` (1 to 168, default 72), one evaluation per `interval` (default `1m`): `firings` (labels, `pending`, `started`, `ended`, `lasted_seconds`, `peak`; newest first, at most 200), `total`, `alerts`, `blips` (met but not for `for`), `firing_seconds`, `firing_now`, `evaluations`, `step_seconds`, `coarse`, `series`; nothing is saved; viewer |
+| `POST /api/v1/rules/anomaly` | `{"expr", "weeks"?, "sensitivity"?, "direction"?, "min_spread"?, "min_value"?}`: the MetricsQL an anomaly rule with these options runs (`expr`), and the options with their defaults filled in (`anomaly`); for testing or backtesting one before it is saved; viewer |
 | `GET /api/v1/rules/builtin` | the rules that come with vigil (YAML), as they are in the running version |
 | `GET /api/v1/alerts` | pending and firing alerts |
-| `GET` `PUT /api/v1/alerting/config` | the Alertmanager configuration (YAML); admin only |
+| `GET` `PUT /api/v1/alerting/config` | the Alertmanager configuration (YAML); admin only. A field written `<field>_secret: path#field` names a secret in the secret store; a save whose secrets cannot all be read is refused (400; 409 with no store set up) |
+| `GET /api/v1/alerting/secrets` | every secret field of the saved configuration, never a value: `location` (e.g. `receivers/0/telegram_configs/0/bot_token`), `receiver`, `integration`, `index`, `field`, `line`, `ref` (`{path, field}` when it comes from the store), `status` (found, version, last four characters, error; read fresh), `left_out` (not in use for want of a value), `read_error`, `suggested` (where Move would put it); plus `store`, `mount` and `digest` (of the configuration's text); admin only |
+| `PUT /api/v1/alerting/secrets` | `{"location", "action", "value"?, "ref"?, "digest", "password"}`: `move` the value written in into the store at `ref` (default: `suggested`), `write` `value` there, or `choose` a secret already there; the configuration's line becomes `<field>_secret: path#field`, is saved as a new version and applied, and a moved value is taken out of the saved versions. Needs the signed-in person's password (or the admin token); 409 when `digest` is not the saved text's (it changed) or no store is set up; answers `{"ref", "versions_scrubbed"}`; admin only |
 | `GET /api/v1/incidents/{id}/causes` | likely causes of an incident from vigil's own patterns, strongest first, each with what points to it and the check that settles it; viewer |
+| `GET /api/v1/sessions/outliers` | `from`, `to` (unix seconds, default the last 24 hours), `days` (1 to 90, default 30): Claude Code sessions active between `from` and `to` that are far above the usual of the `days` before `to` (above the 95th percentile and at least twice the median) in cost, tokens, API calls, tool calls, prompts or length; `baseline` (`sessions`, `enough`, `min_sessions`, each measure's `median` and `p95`) and `outliers` (each with `values`, `running`, `measures` with `value`, `median`, `p95`, `times`, and the largest `times`), the most unusual first; from Claude Code's events in the log store, read at most every 10 minutes; viewer |
 | `GET /api/v1/sessions/live` | the AI coding sessions of the last 12 hours and their state now (working, waiting, idle, quiet, ended), from the Claude Code hook's lines; viewer |
 | `GET /api/v1/alerting/deliveries` | every integration of the contacts in use and how it did since the server started: sent, failed, last success, last error (addresses cut to their host), and `check`, the scheduled delivery check (state, method, last check, last proof, next check message); admin only |
 | `GET /api/v1/alerting/config/versions`, `/versions/{n}` | its saved versions, newest first (version, origin, author, time, bytes), and the text of one; admin only |
@@ -66,10 +105,13 @@ API) and `GET` `POST /api/v1/traces/query` (LogsQL over spans); see
 | `POST /api/v1/alerting/test` | `{"receiver", "integration", "index", "config"?}`: one test message (`VigilTest`, severity `info`) through that integration only; answers `{"ok", "error"?, "ms"}`, 404 for an integration the configuration does not have, 429 within ten seconds of the last test of it. With `config` (unsaved YAML) that configuration is used and nothing is counted; admin only |
 | `POST /api/v1/alerting/route` | `{"labels": {…}, "config"?}`: which contacts an alert with these labels reaches (`matches`: receiver, route, group_by, waits, integrations) and whether a silence covers it now (`silenced`); sends nothing; admin only |
 | `/alertmanager/api/v2/…` | Alertmanager's own API: silences, alert groups, receivers, status |
-| `GET /api/v1/briefing` | what the Home page shows: open incidents (those of a host that is down nested under it), incidents resolved in the last 24 hours, what happened since the caller last marked the briefing seen, and coverage (agents reporting, rules failing, silences in effect) |
+| `GET /api/v1/briefing` | what the Home page shows: open incidents (those of a host that is down nested under it), incidents resolved in the last 24 hours, what happened since the caller last marked the briefing seen, coverage (agents reporting, rules failing, silences in effect), and `need_verdict`: closed security incidents of the last 7 days without a verdict |
 | `POST /api/v1/briefing/seen` | `{"event_id": N}`: the caller has seen everything up to that event (`since.latest` of the briefing they were shown); never moves back |
 | `GET /api/v1/incidents` | resolved incidents, newest first; `?days=7` (at most 30), `?limit=100` (at most 500) |
-| `GET /api/v1/incidents/{id}` | one incident and its history (opened, resolved, reopened, acknowledged, silenced) |
+| `GET /api/v1/incidents/{id}` | one incident (with `security`, and `verdict`, `verdict_note`, `verdict_by`, `verdict_at` once given), its history (`events`: opened, resolved, reopened, acknowledged, silenced, verdict, …), `entities` (`type`, `value`) and `related`: incidents sharing an entity that began within 7 days of it (`incident`, `shared`), those sharing the most first |
+| `POST /api/v1/incidents/{id}/verdict` | `{"verdict": "real" \| "false_alarm" \| "benign", "note": "…"}` on a security incident (a detection, or a rule labelled `category: security`), open or resolved; replaces an earlier one, recorded in the history; admin only. 400 for other incidents |
+| `GET /api/v1/rules/verdicts?days=30` | verdicts per rule on incidents that began in the last 1 to 365 days: `rule`, `source` (`detection` or `rule`), `judged`, `real`, `false_alarm`, `benign`, `unjudged` (closed, no verdict; counted from incidents, kept 30 days), `false_alarm_rate`, `not_real_rate`, `last`; highest false-alarm rate first; viewer |
+| `GET /api/v1/entities/{type}?value=…&days=7` | everything about an entity (`ip`, `user`, `host`, `email`, `url`, `file`, `hash`): `incidents` about it (newest first, at most 100), `first_seen`, `last_seen`, and `sources`: per log source (`ssh`, `proxy`, `security`, `logs`) its `query`, `counts` (`lines`, and `ssh_failed`, `ssh_accepted`, `proxy_blocked` where they apply), `first`, `last` and up to 50 latest `lines`; `days` 1 to 30; viewer |
 | `POST /api/v1/incidents/{id}/ack` | `{"comment": "…"}`: someone is on it; admin only. Lasts until the incident is resolved |
 | `POST /api/v1/incidents` | declare one by hand: `{"title": "…", "severity": "warning"}`; admin only. Answers `{"id": n}`. It stays open until resolved |
 | `POST /api/v1/incidents/{id}/owner`, `…/severity`, `…/notes` | `{"owner": "…"}`, `{"severity": "critical"}`, `{"text": "…"}`; admin only. Each is recorded in the history |
@@ -79,8 +121,9 @@ API) and `GET` `POST /api/v1/traces/query` (LogsQL over spans); see
 | `GET /api/v1/ignores` | ignored alerts: `id`, `matchers`, `reason`, `author`, `created`, `active` |
 | `POST /api/v1/ignores` | ignore alerts until removed: `{"matchers": ["proxy=backend_archive"], "reason": "…"}`; admin only |
 | `DELETE /api/v1/ignores/{id}` | stop ignoring; ends the silence; admin only |
-| `GET /api/v1/service-info` | the owner fields of every service: `{"shop-api": {"owner", "runbook", "channel", "author", "updated"}}` |
-| `PUT /api/v1/service-info/{name}` | set a service's `owner`, `runbook` (an http(s) link) and `channel`; all empty removes them; admin only. Added to that service's alerts as `service_owner`, `runbook_url`, `chat_channel` |
+| `GET /api/v1/service-info` | the owner fields of every service: `{"shop-api": {"owner", "runbook", "channel", "apdex_ms", "author", "updated"}}` |
+| `PUT /api/v1/service-info/{name}` | set a service's `owner`, `runbook` (an http(s) link), `channel` and `apdex_ms` (its Apdex T, 1 to 7500; 0 or missing is the default, 500); all empty removes them; a PUT replaces all four; admin only. Added to that service's alerts as `service_owner`, `runbook_url`, `chat_channel` |
+| `GET /api/v1/apdex` | Apdex of every service over `start` to `end` (Unix seconds; default the last hour, 1 minute to 31 days): `{"services": {"shop-api": {"t_ms", "default_t", "requests", "satisfied", "tolerating", "frustrated", "score", "band", "interpolated"}}}`. `?service=shop-api` gives that service alone with `endpoints`: each request operation's `name`, `kind`, the same counts and score, `rate` (per second), `errors`, `average` (seconds), `time_spent` (seconds) and `impact` (its share of the service's request time, 0 to 1), sorted by impact. `score` is null without requests; `interpolated` is true when T or 4T lies between histogram bounds. See [Services](apm.md#apdex-and-impact) |
 | `GET /api/v1/incidents/{id}/postmortem` | the stored draft (`markdown`, `created`, `updated`, `author`, `model`); `?format=md` downloads it; 404 before the first draft |
 | `POST /api/v1/incidents/{id}/postmortem` | write a draft (again): `{"ai": true}` asks the AI provider, otherwise the facts are filled into the template; admin only |
 | `PUT /api/v1/incidents/{id}/postmortem` | save an edited draft: `{"markdown": "…"}`; admin only |
@@ -123,6 +166,27 @@ than 20 requests on either side, or less than five minutes since the
 change, the verdict is `not enough data`. When less than the window has
 passed, both sides shrink to what has. Viewers and read-only tokens may
 ask. It is advice: nothing acts on it by itself.
+
+## Comparing releases
+
+| | |
+|---|---|
+| `GET /api/v1/services/shop-api/releases?from=1793500000&to=1793550000&a=1.4.2&b=1.5.0` | the service's versions (`service.version`) seen between `from` and `to` (Unix seconds; default the last 24 hours, 5 minutes to 31 days), and version `b` compared with `a`, for the whole service and each endpoint |
+
+Without `a` and `b`, `b` is the newest version and `a` the one before it.
+`versions` are ordered by when each was first seen (`first_seen`,
+`last_seen`, `before_window` when it was already running at `from`,
+`requests`, `errors`); `unversioned` counts requests from spans without a
+version. `total` and each of `endpoints` have `a` and `b` (`requests`,
+`rate` per second of the time that version was seen, `error_pct`, `p50`,
+`p95` in seconds; `null` when that version had no requests there), the
+verdicts `errors`, `p50` and `p95`, and a `verdict`: `worse`, `better`,
+`mixed`, `no change`, `not enough data` (fewer than `min_requests`, 20, on
+either side), `new` or `gone`. The answer's own `verdict` is the whole
+service's, made `worse` or `mixed` when an endpoint got worse. How a change
+counts as beyond noise is in [Services](apm.md#releases). Viewers and
+read-only tokens may ask; versions are picked from the answer and never
+written into a query.
 
 ## Markers
 
@@ -195,6 +259,11 @@ in the `Authorization: Bearer` header and is accepted on
 | `POST /api/v1/status/notices` | a new notice; admin only. JSON: `title`, `impact` (`none`, `minor` default, `major`), `components`, `state` (default `investigating`), `message` |
 | `POST /api/v1/status/notices/{id}/updates` | the next update: `state` (`investigating`, `identified`, `monitoring`, `resolved`, `scheduled`), `message`; admin only |
 | `DELETE /api/v1/status/notices/{id}` | remove one; admin only |
+| `POST /status/subscribe` | the page's form (`application/x-www-form-urlencoded`: `email`, `components` repeated, none for all); no sign-in; only on a public page with email set up (404 otherwise). Answers an HTML page, the same for every address; 429 after 10 requests an hour from one client |
+| `GET`, `POST /status/confirm/{token}` | the link in the confirmation mail: GET shows a button, POST subscribes. 403 for a link that is not valid or older than two days |
+| `GET`, `POST /status/unsubscribe/{token}` | the link in every update mail: GET shows a button, POST unsubscribes (also the one-click POST of `List-Unsubscribe-Post`) |
+| `GET /api/v1/status/subscribers` | `offered`, `why_not`, `count`, `max`, `queued` (mails waiting), `last_error`, `subscribers` (`id`, `email`, `components`, `since`); admin only |
+| `DELETE /api/v1/status/subscribers/{id}` | remove a subscriber and the mail waiting for them; admin only |
 
 ## Check-ins
 
@@ -206,6 +275,16 @@ in the `Authorization: Bearer` header and is accepted on
 | `PUT /api/v1/checkins/{name}` | create or change one; admin only. JSON: `interval` and `grace` as durations (`24h`, `30m`; interval 1m to 840h, grace up to 168h, 5m if left out), `severity` (`info`, `warning` default, `critical`), `description`. Every field is set, so send them all when changing one. A new check-in's answer holds its `token`, shown only then |
 | `POST /api/v1/checkins/{name}/token` | a new token, replacing the old one; admin only |
 | `DELETE /api/v1/checkins/{name}` | remove one and its history; admin only |
+
+## Errors
+
+Issues found by error tracking ([Errors](errors.md)).
+
+| | |
+|---|---|
+| `GET /api/v1/errors` | issues: `status` (`open` default, `resolved`, `ignored`, `all`), `service`, `q` (words in the title, type or service), `sort` (`last_seen` default, `count`, `first_seen`), `limit` (200, at most 1000). Answers `issues` (each with `id`, `fingerprint`, `origin` (`logs` or `traces`), `type`, `title`, `service_field`, `service`, `lang`, `first_seen`, `last_seen`, `count`, `example`, `example_agent`, `first_release`, `last_release`, `status`, `status_at`, `status_by`, `regressions`, `regressed_at`, `regression`, `query` (LogsQL for its lines) and `hours`, the last 24 hourly counts), `services` and `scan` (`enabled`, `origins`, `last_run`, `lines`, `skipped`, `overflow`, `error`) |
+| `GET /api/v1/errors/{id}` | one issue, `hours` (the last 48, `t` and `n`) and `days` (the last 14, UTC) |
+| `POST /api/v1/errors/{id}/status` | `{"status": "resolved"}`, `"ignored"` or `"open"`; admin only. A resolved issue seen again opens by itself and raises `ErrorIssueBack` |
 
 ## Service level objectives
 
@@ -273,14 +352,17 @@ Names that may hold a certificate from the server's authority (APM,
 | `POST /api/v1/dashboards/{id}/update` | `{"action": "apply"}` (with `"copy": true` to keep the current one as `<id>-mine`), `"keep"` or `"restore"` |
 | `GET /api/v1/captures` | list, newest first |
 | `GET` `DELETE /api/v1/captures/{id}` | one capture (JSON) |
-| `GET /api/v1/users` | accounts (admin) |
-| `PUT` `DELETE /api/v1/users/{name}` | create or change (`{"password": "...", "role": "admin"}`), delete |
+| `GET /api/v1/users` | accounts (admin); `sso: true` for an account that signs in through the identity provider |
+| `PUT` `DELETE /api/v1/users/{name}` | create or change (`{"password": "...", "role": "admin"}`), delete. An account from single sign-on cannot be changed (409), only deleted |
+| `GET /api/v1/auth/methods` | public: `{"sso": {"label"}}` when single sign-on is set up, else `{"sso": null}` |
+| `GET` `PUT /api/v1/sso`; `POST /api/v1/sso/remove`, `/sso/test` | single sign-on settings (admin). `PUT`: `{"settings": {"issuer", "client_id", "label", "scopes", "username_claim", "groups_claim", "admin_groups", "viewer_groups"}, "secret_action": "keep\|write\|choose\|none", "value", "ref": {"path", "field"}, "password"}`; `test` takes the settings and reads the provider's discovery document. [Single sign-on](sso.md) |
+| `GET /auth/oidc/login`, `/auth/oidc/callback`; `POST /auth/oidc/backchannel-logout` | the browser's sign-in through the provider, and the provider's logout tokens |
 | `POST /api/v1/login`, `/logout`; `GET /api/v1/me`; `POST /api/v1/me/password` | sessions. `/me` answers with who you are, your role and the server's `version`. Signing in needs the header `X-Vigil-CSRF: 1`, like every changing request made with a session |
 | `GET /healthz` | `ok`, without signing in |
 | `GET /api/v1/secrets` | the secret store (never its secret_id or token), its health, and where each secret vigil uses comes from, with whether it is there (never the value); admin only |
 | `POST /api/v1/secrets/store/test` | `{"store": {…}, "credential": "…"}`: log in and report what the login may do, without saving |
 | `PUT /api/v1/secrets/store` | the same plus `"password"` (yours, or the admin token): test and save. An empty credential keeps the saved one only for the same address and login |
-| `POST /api/v1/secrets/store/remove` | `{"password": "…"}` |
+| `POST /api/v1/secrets/store/remove` | `{"password": "…"}`; 409 while the alerting contacts name secrets in the store |
 | `GET /api/v1/secrets/store/list?prefix=` | secret names under the mount |
 | `PUT /api/v1/secrets/uses/{name}` | `{"path": "anthropic", "field": "api_key"}`; `name` is `ai_api_key` or `smtp_password` or `telegram_bot_token` |
 | `POST /api/v1/secrets/uses/{name}/test` | read it again, and for the AI key ask the provider whether it accepts it |
@@ -288,6 +370,15 @@ Names that may hold a certificate from the server's authority (APM,
 | `PUT /api/v1/email` | `{"settings": {"host", "port", "security": "starttls\|tls\|none", "username", "from", "hello"}, "password_action": "keep\|write\|choose\|none", "value": "…", "ref": {"path", "field"}, "password": "…"}`: `write` puts `value` into the secret store at `ref` (default `smtp` / `password`), `choose` uses a secret already there; `password` is yours (or the admin token) |
 | `POST /api/v1/email/remove` | `{"password": "…"}`; the password stays in the store |
 | `POST /api/v1/email/test` | `{"to": "you@example.com"}`: send a test message; answers `{"ok": true}` or `{"ok": false, "error": "…"}` |
+| `GET /api/v1/reports[?dashboard=id]` | scheduled reports, with `next` (the next due time), `last_sent` and `last_error`; admin only, like all of `/api/v1/reports` |
+| `POST /api/v1/reports` | `{"kind": "dashboard", "dashboard": "hosts", "last": 86400, "variables": {"agent": "web-01"}, "every": "daily\|weekly\|monthly", "weekday": 1, "hour": 8, "zone": "Europe/Berlin", "to": ["ops@example.com"], "subject": "…"}`, or `"kind": "slo"` with `"period": "last_month\|this_month\|last_quarter"`. `last` is 3600, 10800, 21600, 43200, 86400, 172800, 604800 or 2592000; `weekday` 0 (Sunday) to 6; monthly is on the 1st; up to 20 recipients. Answers `{"id"}` |
+| `PUT` `DELETE /api/v1/reports/{id}` | change (the same body, plus `"paused": true` to pause) or remove; a change counts due times from now |
+| `POST /api/v1/reports/{id}/send` | send it now; `{"ok": true}` or `{"ok": false, "error": "…"}`. Due times stay as they are |
+| `GET /api/v1/reports/{id}/preview[?format=text]` | the mail's HTML (or plain text) as it would be sent now |
+| `GET /api/v1/shares[?dashboard=id]` | share links (never their tokens), with `expires`, `expired`, `last_used` and `uses`; admin only, like all of `/api/v1/shares` |
+| `POST /api/v1/shares` | `{"dashboard": "hosts", "last": 86400, "variables": {"agent": "web-01"}, "expires_days": 7, "note": "for the shop team"}`, or `"from"`/`"to"` (RFC 3339, at most 90 days apart) instead of `last`; `expires_days` is 1, 7, 30 or 90. Answers `{"id", "token", "path", "url"}`: the token is shown this once |
+| `DELETE /api/v1/shares/{id}` | remove a link; it answers 404 from then on |
+| `GET /share/{token}` | the shared dashboard as a page, without signing in; 404 for a link that is expired, removed or not one, 429 past 30 views a minute |
 
 ## What agents send
 

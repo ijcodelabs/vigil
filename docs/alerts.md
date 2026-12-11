@@ -78,10 +78,44 @@ Good to know:
   firings shorter than that step can be missed.
 - It reads what the metric store still has: nothing older than its
   retention, and nothing from before a metric existed.
+- Anomaly rules are backtested like any metric rule (the store has to
+  keep the weeks before the range too); composite rules are not
+  backtested.
 - Log rules are not backtested yet: their `_time:5m` window moves with
   each evaluation, which a range query over the log store does not give.
 - An expression that returns more than 2,000 series over the range is
   refused; narrow it.
+
+### Calibration: which rules need a look?
+
+**Alerts → Calibration** shows how every alert rule really behaved over the
+last day, 7 days or 30 days, read from the `ALERTS` series the rules write
+at each evaluation. Silences and maintenance windows hide nothing here.
+The rules that need a look come first:
+
+| Verdict | Means | What to do |
+|---|---|---|
+| failing | it cannot be evaluated now | fix the expression or the store |
+| always firing | firing more than half of the time | raise the threshold, or fix what it points at |
+| noisy | more than three firings a day | a longer `for`, a higher threshold, or a quieter contact |
+| flapping | most firings over within five minutes | a longer `for` or `keep_firing_for` |
+| never fired | not in this range, or not since it was added | backtest it over a known bad day |
+
+For each rule it shows the firings (over all the alerts, that is label
+sets, it made) and how many a day, the short ones, how many times `for`
+kept it quiet (pending, then gone), the share of the time it was firing,
+how long a firing usually lasts, and when it last fired. **Backtest**
+opens the replay with the rule filled in, to try another threshold or
+`for`. The rules that never fired are listed by name under the table.
+
+Good to know:
+
+- Over 30 days it reads one point every few minutes: very short firings
+  may not show, and short ones are not counted. Choose 7 days for those.
+- A log rule's firings are events and short by nature; they are never
+  called flapping.
+- It reads what the metric store still has: nothing older than its
+  retention, and nothing from before vigil wrote `ALERTS`.
 
 ### Rules on logs
 
@@ -101,6 +135,110 @@ every row it returns is an alert.
         expr: '_time:10m app:nginx | stats count() as lines | filter lines:0'
         for: 5m
 ```
+
+### Anomaly rules: unusual for this hour and weekday
+
+Some values have no good threshold: traffic that is high at noon and low
+at night, a queue that is always long on Monday mornings. An anomaly rule
+fires when a value is unusual for the same hour of the same weekday,
+compared with the weeks before. Write `anomaly:` in place of `expr:`:
+
+```yaml
+  - name: traffic
+    rules:
+      - alert: TrafficUnusual
+        anomaly:
+          expr: sum by (service) (rate(http_requests_total[10m]))
+          weeks: 4            # 2 to 12; default 4
+          sensitivity: 3      # how many spreads away is unusual; default 3
+          direction: both     # up, down or both (default)
+          min_spread: 5       # optional, in the metric's own unit
+          min_value: 1        # optional: ignore series below this, value and baseline both
+        for: 15m
+        annotations:
+          summary: '{{ $labels.service }} gets {{ $value | humanize }} requests/s, unusual for this time of the week'
+```
+
+For every series of `expr`, vigil takes its values at the same time of
+the week over the last `weeks` weeks (`offset 1w`, `2w`, …). Their median
+is the **baseline**, and the median distance from it (scaled to read like
+a standard deviation) is the **spread**. The rule fires while the value is
+more than `sensitivity` spreads from the baseline: above it with
+`direction: up`, below with `down`, either way with `both`. The median
+rather than the average, so one odd week (an incident, a holiday) does not
+move the baseline.
+
+- The spread is at least 5% of the baseline, and at least `min_spread`. A
+  series that was the same every week would otherwise have no spread, and
+  any change at all would be unusual. Set `min_spread` to the size of the
+  usual noise; a backtest shows quickly whether it is too low.
+- A series needs half of the weeks (at least two) before it can be
+  unusual: a new service is not an anomaly on its first day.
+- Smooth `expr`: a rate or `avg_over_time` over 5 or 10 minutes. One
+  sample is compared with one sample a week earlier.
+- The metric store has to keep `weeks` weeks (its retention); with 30
+  days, 4 weeks is the most.
+- `$value` is the series' value now.
+- The hour moves with summer time: for a week after the change, the
+  weeks before are an hour off.
+
+The rule is an ordinary metric rule underneath: the server turns
+`anomaly:` into a MetricsQL expression when it reads the file, and that is
+what **Alerts → Rules** shows, what runs and what **Backtest** replays.
+`POST /api/v1/rules/anomaly` gives the expression for a set of options.
+In Explore's alert form, tick **Alert when the value is unusual for the
+hour and weekday** to make one from the query on screen.
+
+### Composite rules: alerts made of other alerts
+
+A group with `type: composite` holds alerts whose expression combines
+other alerts' states, metric and log alerts alike, the built-in ones and
+other composites:
+
+```yaml
+  - name: combined
+    type: composite
+    interval: 30s
+    rules:
+      - alert: DiskFullOutsideMaintenance
+        expr: DiskAlmostFull and not on(agent) MaintenanceRunning
+        labels: {severity: critical}
+      - alert: ShopDegraded
+        expr: HighLatency and on(service) HighErrorRate
+        for: 5m
+      - alert: AnyQueueStuck
+        expr: QueueStuck or ConsumerDown
+```
+
+- A name stands for the alerts of that name that are **firing**. Pending
+  ones do not count: their own `for` has to pass first.
+- `A and B`: where an alert of A and one of B match. `A and not B`: the
+  alerts of A that no alert of B matches. `A or B`: every alert of either.
+  `and` binds tighter than `or`; use parentheses for anything else.
+  `not` only comes after `and`: on its own it would mean "every alert but
+  B", which has no labels to alert with.
+- Two alerts **match** when the labels both carry have the same values,
+  `severity` left out. `on(service)` matches on those labels only;
+  `ignoring(instance)` on the shared ones but those. Two alerts with no
+  labels in common always match: the composite then fires once while both
+  fire anywhere.
+- The composite's **labels**: with `and`, the labels the two have in
+  common (or those of `on(...)`); with `and not`, all of the first
+  alert's; with `or`, each alert's own (or only those of `on(...)`). Then
+  the group's and the rule's labels. `severity` never comes from the
+  alerts it combines: set it on the composite.
+- `for`, `keep_firing_for`, labels and annotations work as on any alert;
+  `$value` is 1.
+- The rule file is refused when a composite names an alert no rule
+  defines, or when composites name each other in a circle.
+- A composite reads the states as they are when it runs, so it can be one
+  of its group's intervals behind the alerts it combines. Composites in
+  the same group that name each other run in order, in the same round.
+- Composite rules are not backtested.
+
+This is not the same as Alertmanager's `inhibit_rules`, which keep an
+alert from being sent while another fires: a composite is an alert of its
+own, with its own name, routing and history.
 
 ### Recording rules
 
@@ -133,7 +271,8 @@ groups:
 
 | Field | Meaning |
 |---|---|
-| `expr` | the query |
+| `expr` | the query; in a `type: composite` group, other alerts combined ([composite rules](#composite-rules-alerts-made-of-other-alerts)) |
+| `anomaly` | instead of `expr`, in a metrics group: fire when the value is unusual for the hour and weekday ([anomaly rules](#anomaly-rules-unusual-for-this-hour-and-weekday)) |
 | `for` | how long it must hold before firing |
 | `keep_firing_for` | keep firing this long after it stops holding |
 | `labels` | added to the alert; routing matches on these |
@@ -158,6 +297,8 @@ The group **builtin** always runs:
 | `AgentDroppingData` | an agent had to drop data it could not send or was not allowed to |
 | `SecretStoreDown` | the secret store set up under [Secrets](secrets.md) has not answered for five minutes (sealed, down, or vigil's login refused); vigil goes on with the values it read last |
 | `SecretStoreLoginExpiring` | vigil's token for the secret store cannot be renewed and expires within three days |
+| `ContactSecretUnreadable` | for ten minutes, a secret a contact names (`bot_token_secret: …`) could not be read while the store answers (deleted, moved, not allowed); the value read last is in use |
+| `ContactLeftOut` | a contact's integration is not in use because its secret has not been read since the server started (see [Secrets from the secret store](#secrets-from-the-secret-store)) |
 | `NotificationsFailing` | a contact's sends (one Telegram, one webhook, …) failed in the last 15 minutes and none succeeded; sent to the contacts that still work |
 | `NotificationCheckFailing` | the scheduled delivery check of a contact (see [Checked on a schedule](#checked-on-a-schedule)) failed twice in a row |
 | `CheckinMissed` | a job with a [check-in](#check-ins-jobs-that-report-when-they-finish) has not finished on time (its severity is the check-in's own) |
@@ -263,7 +404,9 @@ the editor has that a version does not, and the reverse; **Put vN back
 into the editor** loads it, and **Save** then uses it, checked like any
 other save, so a version that no longer passes the checks is refused with
 the reason. The history of contacts & routing holds webhook addresses and
-passwords as written, so like the config itself only admins can read it.
+passwords as written (but not the values of
+[secrets from the store](#secrets-from-the-secret-store)), so like the
+config itself only admins can read it.
 
 ## Who is told: contacts and routing
 
@@ -303,9 +446,88 @@ is a fuller example.
 > On a new server the only contact is a placeholder called `none`: alerts
 > are evaluated and shown, but nobody is notified until you add a receiver.
 
-Passwords and webhook URLs in this configuration are stored on the server
-as written. To keep a secret out of it, use the `_file` form most receivers
-have and put the secret in a file only the server can read:
+Passwords and webhook URLs written in this configuration are stored on
+the server as written (in the database and in the config's
+[history](#history-going-back-to-an-earlier-version)). To keep a secret
+out of it there are two ways.
+
+### Secrets from the secret store
+
+With a [secret store](secrets.md) set up, any secret field of a contact
+(`bot_token`, a webhook `url`, `api_url`, `auth_password`,
+`routing_key`, `http_config`'s `password` or `credentials`, …) can name a
+secret there instead of holding it: add `_secret` to the field's name and
+give the secret's path under the mount and the field in it, as
+`path#field`:
+
+```yaml
+receivers:
+  - name: telegram
+    telegram_configs:
+      - bot_token_secret: alerts/telegram#bot_token
+        chat_id: -1001234567890
+  - name: oncall
+    webhook_configs:
+      - url_secret: alerts/oncall#webhook_url
+```
+
+Only the name is saved. vigil reads the value when the configuration is
+applied, keeps it in memory, and puts it into the copy it gives the
+alerting engine; nothing is written to a file. Which fields are secret is
+Alertmanager's own list (a Telegram `api_url` is not, a Slack `api_url`
+is); a `_secret` field next to the same field or its `_file` is refused.
+
+**Secrets in contacts** (on the same tab) lists every secret field of the
+saved configuration: whether it is written in or comes from the store,
+and, for the store, whether the secret is there, its version and its last
+four characters. Never the value. Per field:
+
+- **Move to the store…** writes the value that is written in into the
+  store (by default `alerts/<contact>`, field `<integration>_<field>`, such
+  as `telegram_bot_token`), changes only that line of the configuration to
+  the `_secret` form, saves it as a new version and applies it. The value
+  is also taken out of the config's saved versions (replaced with
+  `<moved to the secret store: …>`), unless the configuration still holds
+  it elsewhere.
+- **Type a new value** writes a value you type into the store, for a field
+  that is written in or one that already comes from the store (to rotate
+  a token).
+- **Choose** points the field at a secret that is already in the store; it
+  must be there and readable.
+
+Each change asks for your password again (or the admin token, if you
+signed in with it), and needs a login for the store that may write there
+(read is enough for **Choose**). Contacts that are written in keep working
+as before; nothing is moved unless you ask.
+
+How it behaves:
+
+- **Saving** a configuration (in the editor, by upload or by putting back
+  a version) reads every secret it names fresh; one that is not there or
+  cannot be read is refused with the reason, and the running configuration
+  stays. So do **Send test** and **Who would be told** on unsaved text.
+- **Every minute** the secrets are read again; when one changed (a rotated
+  token), the configuration is applied again, so a new value is in use
+  within a minute without a restart. A value that makes the configuration
+  invalid (a URL that does not parse) is not applied; the running one stays
+  and the server log says why.
+- **When the store does not answer**, the values read last stay in use and
+  `SecretStoreDown` fires. When the store answers but a secret is gone or
+  not allowed, the last value stays in use and `ContactSecretUnreadable`
+  fires.
+- **After a restart while the store is down** there is no value to use
+  (values are never kept on disk). The server starts anyway, without the
+  integrations whose secret is missing; the other contacts work, the page
+  shows the field as *not in use*, and `ContactLeftOut` fires. Once the
+  store answers, they are put back within a minute, and alerts still
+  firing then reach them at their next group interval.
+- The secret store cannot be removed while the configuration names
+  secrets in it.
+
+### Secrets in files
+
+Without a secret store, use the `_file` form most receivers have and put
+the secret in a file only the server can read:
 
 ```yaml
 receivers:
@@ -647,8 +869,48 @@ titles are what people read: say what they notice and when it is fixed,
 not which software, version or weakness is behind it. Only the titles and messages you wrote and the states.
 While `public` is false only signed-in users see it.
 
-Not yet: email subscriptions for people who want to be told when the
-status changes.
+### Email updates
+
+People can subscribe to a **public** page by email: the form at the bottom
+of `/status` takes an address and, under *Only some components*, the
+components they care about (none ticked: all of them). It is offered when
+the page is public, [email](email.md) is set up and `external_url` is set
+(the links in the mails point there); otherwise the page says updates by
+email are not available. An internal page offers no form: its readers are
+signed in and have vigil's own alerts, and a mail would carry the page's
+state to an address nobody checked. While a page is internal no update
+mail is sent; its subscribers are kept and hear again once it is public.
+
+- **Double opt-in.** vigil mails a link to confirm, signed and good for
+  two days; nothing is stored for an address until its owner follows the
+  link and presses Confirm. Opening a link only shows a button, so mail
+  scanners and link previews change nothing.
+- **What is mailed**: a component going *down* (outage), *degraded* or
+  *back to normal* from either, and a notice posted, updated or
+  resolved. Maintenance coming and going is not mailed (the page shows it
+  ahead). Internal components are never in a mail. A notice about some
+  components goes to those who chose one of them; a notice about none to
+  everyone.
+- **One mail per burst.** A change waits two minutes: changes in that
+  time go in one mail, and a change that undoes itself (down and back
+  within the two minutes) is not mailed at all. Two update mails are at
+  least five minutes apart; what happens meanwhile goes in the next one.
+- **Stopping them.** Every update mail ends with a link that stops them,
+  without signing in, and carries `List-Unsubscribe` with one-click
+  unsubscribe (RFC 8058), so mail programs can offer their own button.
+- **Limits.** Ten subscribe requests an hour from one client address, three
+  confirmation mails a day to one address, 300 an hour in all, and at most
+  5,000 subscribers. The answer to the form is the same whether an address
+  is new, already subscribed or over its limit, so nobody learns who is
+  subscribed.
+- **Sending.** Mail goes through an outbox in vigil's database, sent by its
+  own loop: neither the form nor the alerts wait for the relay. A failed
+  mail is tried again after 1, 5 and 15 minutes, an hour and three hours,
+  then dropped and logged. Logs show addresses shortened (`p***@example.com`).
+
+**Alerts → Status page → Email subscribers** (admins) lists the confirmed
+addresses with their components and since when, how many mails wait and
+the last error, and **Remove** stops one.
 
 ## On-call schedules
 
@@ -806,6 +1068,12 @@ is wrong, with a history:
 - **If the server cannot read its alerts,** nothing is resolved: no data
   is not the same as all clear.
 - Resolved incidents are kept for 30 days.
+- **Security incidents** (a runtime detection, or a rule with the label
+  `category: security`) are linked to others **about the same address,
+  user or host**, and ask for a **verdict** (real, false alarm, benign)
+  once closed; the verdicts give each rule a false-alarm rate. A rule
+  names what its alerts are about with the annotation `entities`. See
+  [Entities](security.md#entities) and [Verdicts](security.md#verdicts).
 
 ### Working an incident
 

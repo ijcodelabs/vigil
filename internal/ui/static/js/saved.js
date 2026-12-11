@@ -187,7 +187,34 @@ function AddToDashboard({ type, query, name, onClose, onDone }) {
 
 const FOR = [['', 'at once'], ['1m', 'for 1 minute'], ['5m', 'for 5 minutes'], ['10m', 'for 10 minutes'], ['15m', 'for 15 minutes'], ['30m', 'for 30 minutes'], ['1h', 'for 1 hour']];
 const WINDOWS = ['1m', '5m', '10m', '15m', '30m', '1h'];
+// What a metric alert compares: a threshold, the same time a week ago, or
+// whether the data arrives at all.
+const KINDS = [['value', 'Alert when the value'], ['week', 'Alert when, against the same time last week, the value'],
+  ['absent', 'Alert when no data at all arrives for'], ['stops', 'Alert when a series seen in the last 6 hours stops arriving for']];
+const WEEK = [['up', 'rises by more than'], ['down', 'falls by more than'], ['either', 'changes by more than']];
 const OPS = [['', 'returns anything'], ['>', 'is above'], ['>=', 'is at least'], ['<', 'is below'], ['<=', 'is at most'], ['==', 'equals'], ['!=', 'is not']];
+
+// metricExpr builds a metric rule's expression from the form. MetricsQL
+// takes offset and subqueries after any expression, so these work for any
+// query, not only a bare metric.
+export function metricExpr(query, simple, { kind, op, value, dir, pct, gap }) {
+  const q = simple ? query : `(${query})`;
+  const range = w => simple ? `${query}[${w}]` : `(${query})[${w}:]`;
+  switch (kind) {
+    case 'week': {
+      const p = Number(pct);
+      if (!(p > 0)) return query;
+      const f = n => String(Math.round(n * 1e6) / 1e6);
+      const before = `(${q} offset 1w)`;
+      return dir === 'up' ? `${q} > ${f(1 + p / 100)} * ${before}`
+        : dir === 'down' ? `${q} < ${f(1 - p / 100)} * ${before}`
+        : `abs(${q} - ${before}) > ${f(p / 100)} * abs${before}`;
+    }
+    case 'absent': return `absent_over_time(${range(gap)})`;
+    case 'stops': return `present_over_time(${range('6h')}) unless present_over_time(${range(gap)})`;
+  }
+  return op && value !== '' ? `${q} ${op} ${value}` : query;
+}
 
 // "CPU used per host (%)" → CpuUsedPerHost, the usual shape of an alert name.
 const alertName = s => s.split(/[^A-Za-z0-9]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1).toLowerCase()).join('').slice(0, 60);
@@ -205,50 +232,70 @@ function AlertDialog({ type, query, name, onClose, onDone }) {
   const [value, setValue] = useState('');
   const [win, setWin] = useState('5m');
   const [lines, setLines] = useState('0');
+  const [lineOp, setLineOp] = useState('>'); // '<': fewer lines than, which also catches none
+  const [kind, setKind] = useState('value');
+  const [dir, setDir] = useState('up');
+  const [pct, setPct] = useState('50');
+  const [gap, setGap] = useState('10m');
   const [custom, setCustom] = useState(null); // the expression once it was edited by hand
   const [hold, setHold] = useState(logs ? '' : '5m'); // a log rule already looks at a stretch of time
   const [severity, setSeverity] = useState('warning');
   const [summary, setSummary] = useState('');
+  // Anomaly mode: no threshold; the rule fires when the value is unusual for
+  // the hour and weekday (anomaly: in the rule file). null when off.
+  const [anom, setAnom] = useState(null);
+  const [anomExpr, setAnomExpr] = useState(''); // the expression the server makes of it
   const [test, setTest] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
   // What the controls above the expression make of the query.
   const simple = /^[A-Za-z_:][\w:]*(\{[^{}]*\})?$/.test(query);
-  const built = !logs ? (op && value !== '' ? `${simple ? query : `(${query})`} ${op} ${value}` : query)
+  const built = !logs ? (anom ? query : metricExpr(query, simple, { kind, op, value, dir, pct, gap }))
     : stats ? (/(^|\s)_time:/.test(query) ? query : `_time:${win} ${query}`)
-    : `_time:${win} ${query} | stats count() as lines | filter lines:>${lines || 0}`;
+    : `_time:${win} ${query} | stats count() as lines | filter lines:${lineOp}${lines || 0}`;
   const expr = custom ?? built;
   const mine = (groups || []).filter(g => g.type === type);
   const inGroup = group ?? (mine[0] ? mine[0].name : logs ? 'log-alerts' : 'alerts');
+  const anomaly = anom && { expr, sensitivity: +anom.sensitivity, direction: anom.direction };
+  const run = anom ? anomExpr : expr; // what the rule runs, to test and backtest
+
+  useEffect(() => {
+    if (!anom) return setAnomExpr('');
+    let live = true;
+    const timer = setTimeout(() => api('/api/v1/rules/anomaly', { method: 'POST', body: anomaly })
+      .then(r => live && setAnomExpr(r.expr), e => live && setTest({ error: e.message })), 400);
+    return () => { live = false; clearTimeout(timer); };
+  }, [anom && JSON.stringify(anomaly)]);
 
   // Run it as the rule would be run, to show what it would do right now.
   useEffect(() => {
     let live = true;
     const timer = setTimeout(async () => {
-      if (!expr.trim()) return setTest(null);
+      if (!run.trim()) return setTest(null);
       const form = o => ({ method: 'POST', body: new URLSearchParams(o) });
       try {
         const r = logs ? await api('/api/v1/logs/stats_query', form({ query: expr, time: Date.now() / 1000 }))
-          : await api('/api/v1/query', form({ query: expr }));
+          : await api('/api/v1/query', form({ query: run }));
         const rows = Array.isArray(r.data.result) && r.data.resultType !== 'scalar' ? r.data.result : [];
         if (live) setTest({ n: rows.length, some: rows.slice(0, 4).map(s => ({
           labels: Object.entries(s.metric || {}).filter(([k]) => k !== '__name__').sort().map(([k, v]) => `${k}="${v}"`).join(', '), value: s.value[1] })) });
       } catch (e) { if (live) setTest({ error: e.message }); }
     }, 500);
     return () => { live = false; clearTimeout(timer); };
-  }, [expr]);
+  }, [run]);
 
   const submit = async e => {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      await api('/api/v1/rules/config/alerts', { method: 'POST', body: { group: inGroup, type, alert: alert_, expr, for: hold, severity, summary } });
+      await api('/api/v1/rules/config/alerts', { method: 'POST', body: { group: inGroup, type, alert: alert_, ...(anom ? { anomaly } : { expr }), for: hold, severity, summary } });
       onDone({ alert: alert_.trim(), group: inGroup });
     } catch (err) { setError(err.message); setBusy(false); }
   };
   const yaml = [`- alert: ${alert_ || '…'}`,
-    expr.includes('\n') ? '  expr: |\n' + expr.split('\n').map(l => '    ' + l).join('\n') : `  expr: ${yamlQuote(expr)}`,
+    anom ? `  anomaly:\n    expr: ${yamlQuote(expr)}\n    sensitivity: ${anom.sensitivity}\n    direction: ${anom.direction}`
+    : expr.includes('\n') ? '  expr: |\n' + expr.split('\n').map(l => '    ' + l).join('\n') : `  expr: ${yamlQuote(expr)}`,
     hold && `  for: ${hold}`, severity && `  labels: {severity: ${severity}}`,
     summary && `  annotations:\n    summary: ${yamlQuote(summary)}`].filter(Boolean).join('\n');
 
@@ -260,14 +307,33 @@ function AlertDialog({ type, query, name, onClose, onDone }) {
         <input required maxlength="100" list="rule-groups" value=${inGroup} onInput=${e => setGroup(e.target.value)} />
         <datalist id="rule-groups">${mine.map(g => html`<option value=${g.name} />`)}</datalist></div>
     </div>
-    ${custom === null && (!logs ? html`<div class="row" style="margin-bottom: 12px"><span>Alert when the value</span>
-        <select aria-label="Condition" value=${op} onChange=${e => setOp(e.target.value)}>${OPS.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>
-        ${op && html`<input type="number" step="any" required aria-label="Threshold" value=${value} onInput=${e => setValue(e.target.value)} style="width: 120px" />`}</div>`
+    ${!logs && html`<label class="row" style="margin-bottom: 8px; gap: 6px"><input type="checkbox" checked=${!!anom}
+        onChange=${e => setAnom(e.target.checked ? { sensitivity: '3', direction: 'both' } : null)} />
+      Alert when the value is unusual for the hour and weekday, without a threshold</label>
+      ${anom && html`<div class="row" style="margin-bottom: 12px"><span>Unusual means</span>
+        <select aria-label="Direction" value=${anom.direction} onChange=${e => setAnom({ ...anom, direction: e.target.value })}>
+          ${[['both', 'higher or lower'], ['up', 'higher'], ['down', 'lower']].map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>
+        <span>than the same hour of the last 4 weeks by more than</span>
+        <select aria-label="Sensitivity" value=${anom.sensitivity} onChange=${e => setAnom({ ...anom, sensitivity: e.target.value })}>
+          ${[['2', '2 spreads (more alerts)'], ['3', '3 spreads'], ['4', '4 spreads'], ['5', '5 spreads (fewer alerts)']].map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>
+        <span class="muted" style="font-size: 12.5px">Needs weeks of history; smooth the query (a rate over 5m or more).</span></div>`}`}
+    ${custom === null && !anom && (!logs ? html`<div class="row" style="margin-bottom: 12px">
+        <select aria-label="Kind of condition" value=${kind} onChange=${e => setKind(e.target.value)}>${KINDS.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>
+        ${kind === 'value' && html`<select aria-label="Condition" value=${op} onChange=${e => setOp(e.target.value)}>${OPS.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>
+          ${op && html`<input type="number" step="any" required aria-label="Threshold" value=${value} onInput=${e => setValue(e.target.value)} style="width: 120px" />`}`}
+        ${kind === 'week' && html`<select aria-label="Direction" value=${dir} onChange=${e => setDir(e.target.value)}>${WEEK.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>
+          <input type="number" min="1" step="any" required aria-label="Percent" value=${pct} onInput=${e => setPct(e.target.value)} style="width: 90px" /><span>%</span>`}
+        ${(kind === 'absent' || kind === 'stops') && html`<select aria-label="Gap" value=${gap} onChange=${e => setGap(e.target.value)}>${WINDOWS.map(w => html`<option value=${w}>${w}</option>`)}</select>`}
+      </div>
+      ${kind === 'week' && html`<p class="muted" style="font-size: 12.5px; margin: -6px 0 12px">Each series is compared with itself a week ago (<code>offset 1w</code>). A series that did not exist then is not compared.</p>`}
+      ${kind === 'absent' && html`<p class="muted" style="font-size: 12.5px; margin: -6px 0 12px">One alert when the query returns nothing at all, for example a job that stopped sending. To hear about one host among many, use the next choice.</p>`}
+      ${kind === 'stops' && html`<p class="muted" style="font-size: 12.5px; margin: -6px 0 12px">One alert per series that was there in the last 6 hours and is now gone. It resolves by itself 6 hours after the series stopped, when vigil no longer remembers it.</p>`}`
       : html`<div class="row" style="margin-bottom: 12px">
-        ${stats ? html`<span>Alert for every row the query returns, looking at the last</span>` : html`<span>Alert when more than</span>
+        ${stats ? html`<span>Alert for every row the query returns, looking at the last</span>` : html`<span>Alert when</span>
+          <select aria-label="More or fewer" value=${lineOp} onChange=${e => setLineOp(e.target.value)}><option value=">">more than</option><option value="<">fewer than</option></select>
           <input type="number" min="0" required aria-label="Lines" value=${lines} onInput=${e => setLines(e.target.value)} style="width: 100px" /><span>lines match in the last</span>`}
         <select aria-label="Window" value=${win} onChange=${e => setWin(e.target.value)} disabled=${stats && /(^|\s)_time:/.test(query)}>${WINDOWS.map(w => html`<option value=${w}>${w}</option>`)}</select></div>`)}
-    <div class="field"><label>Expression: every ${logs ? 'row' : 'series'} it returns is one alert
+    <div class="field"><label>${anom ? 'Query watched: every series it returns is one alert' : `Expression: every ${logs ? 'row' : 'series'} it returns is one alert`}
         ${custom !== null && html` · <button type="button" class="link" onClick=${() => setCustom(null)}>start again from the query</button>`}</label>
       <textarea rows="3" spellcheck="false" required aria-label="Expression" value=${expr} onInput=${e => setCustom(e.target.value)}></textarea></div>
     ${test && (test.error ? html`<div class="error">${test.error}</div>` : html`<div class="panel" style="margin: 0 0 12px">
@@ -275,9 +341,9 @@ function AlertDialog({ type, query, name, onClose, onDone }) {
         : html`Right now it returns <strong>${test.n}</strong> ${logs ? 'row' : 'series'}${test.n > 1 ? (logs ? 's' : '') : ''}: ${test.n > 1 ? 'each would be an alert' : 'it would be an alert'}${hold ? `, once it has lasted ${hold}` : ''}.
           ${test.some.map(s => html`<div class="mono" style="font-size: 12px; overflow-wrap: anywhere">${s.labels || '(no labels)'} <span class="muted">= ${s.value}</span></div>`)}
           ${test.n > test.some.length && html`<div class="muted" style="font-size: 12px">and ${test.n - test.some.length} more</div>`}
-          ${!logs && !op && custom === null && html`<div class="muted" style="font-size: 12.5px; margin-top: 6px">A query that always returns a value is always an alert. Give it a condition above.</div>`}`}
+          ${!logs && kind === 'value' && !op && !anom && custom === null && html`<div class="muted" style="font-size: 12.5px; margin-top: 6px">A query that always returns a value is always an alert. Give it a condition above.</div>`}`}
     </div>`)}
-    ${!logs && html`<${Backtest} expr=${expr} hold=${hold} />`}
+    ${!logs && run && html`<${Backtest} expr=${run} hold=${hold} />`}
     <div class="row" style="align-items: flex-end">
       <div class="field"><label>It has to last</label><select value=${hold} onChange=${e => setHold(e.target.value)}>${FOR.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></div>
       <div class="field"><label>Severity</label><select value=${severity} onChange=${e => setSeverity(e.target.value)}>

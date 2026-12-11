@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -26,6 +27,23 @@ type newAlert struct {
 	For      string `json:"for"`
 	Severity string `json:"severity"`
 	Summary  string `json:"summary"`
+	// Anomaly, for a metric query, makes it an anomaly rule: Expr is then
+	// left empty and the query is Anomaly.Expr.
+	Anomaly *rules.Anomaly `json:"anomaly,omitempty"`
+}
+
+// handleAnomalyExpr answers with the expression an anomaly rule runs, so a
+// form can show what it returns now and backtest it before it is saved.
+func (s *Server) handleAnomalyExpr(w http.ResponseWriter, r *http.Request) {
+	var a rules.Anomaly
+	if !readJSON(w, r, &a) {
+		return
+	}
+	if err := a.Check(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]any{"expr": a.Expression(), "anomaly": a})
 }
 
 // handleRuleGroups lists the groups of the rule file, for choosing where a
@@ -58,6 +76,17 @@ func (s *Server) addAlert(w http.ResponseWriter, r *http.Request) {
 	a.For, a.Severity, a.Summary = strings.TrimSpace(a.For), strings.TrimSpace(a.Severity), strings.TrimSpace(a.Summary)
 	if a.Type == "" {
 		a.Type = rules.TypeMetrics
+	}
+	if a.Anomaly != nil {
+		if a.Type != rules.TypeMetrics || a.Expr != "" {
+			http.Error(w, "an anomaly rule takes a metric query, under anomaly and not expr", http.StatusBadRequest)
+			return
+		}
+		if err := a.Anomaly.Check(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		a.Expr = a.Anomaly.Expr // for the checks below; the rule gets anomaly, not expr
 	}
 	switch {
 	case a.Type != rules.TypeMetrics && a.Type != rules.TypeLogs:
@@ -177,7 +206,25 @@ func editRules(text string, a newAlert) (string, error) {
 	if strings.Contains(a.Expr, "\n") {
 		exprStyle = yaml.LiteralStyle
 	}
-	rule.Content = append(rule.Content, str("alert", 0), str(a.Alert, 0), str("expr", 0), str(a.Expr, exprStyle))
+	rule.Content = append(rule.Content, str("alert", 0), str(a.Alert, 0))
+	if an := a.Anomaly; an != nil {
+		m := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		num := func(v float64) *yaml.Node {
+			return &yaml.Node{Kind: yaml.ScalarNode, Value: strconv.FormatFloat(v, 'g', -1, 64)}
+		}
+		m.Content = append(m.Content, str("expr", 0), str(an.Expr, exprStyle),
+			str("weeks", 0), &yaml.Node{Kind: yaml.ScalarNode, Value: strconv.Itoa(an.Weeks)},
+			str("sensitivity", 0), num(an.Sensitivity), str("direction", 0), str(an.Direction, 0))
+		if an.MinSpread != 0 {
+			m.Content = append(m.Content, str("min_spread", 0), num(an.MinSpread))
+		}
+		if an.MinValue != 0 {
+			m.Content = append(m.Content, str("min_value", 0), num(an.MinValue))
+		}
+		rule.Content = append(rule.Content, str("anomaly", 0), m)
+	} else {
+		rule.Content = append(rule.Content, str("expr", 0), str(a.Expr, exprStyle))
+	}
 	if a.For != "" {
 		rule.Content = append(rule.Content, str("for", 0), str(a.For, 0))
 	}

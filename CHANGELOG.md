@@ -16,6 +16,116 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Single sign-on** through an OpenID Connect provider (Users → Single
+  sign-on): "Sign in with …" on the sign-in page, the authorization code
+  flow with PKCE, the role set from the provider's groups at every sign-in,
+  sessions ended by the provider's back-channel logout. The client secret
+  is kept in the secret store. An admin account with a password of its own
+  must exist and cannot be removed, so the provider is never the only way
+  in. [Single sign-on](docs/sso.md)
+- **Rule calibration** (Alerts → Calibration): how every alert rule
+  behaved over the last day, 7 or 30 days, from the `ALERTS` series:
+  firings a day, short firings, what `for` kept quiet, share of time
+  firing, last firing. Rules that are failing, always firing, noisy or
+  flapping come first; those that never fired are listed. A Backtest
+  button replays one with another threshold. `GET /api/v1/rules/calibration`.
+- **More alert conditions in Explore's alert form**: against the same time
+  last week (rises, falls or changes by more than a percentage), no data at
+  all, a series that stops arriving, and for logs "fewer than N lines",
+  which also catches a log that goes quiet.
+
+- **Apdex and endpoint impact on the Services pages.** Every service gets
+  an Apdex score with its band (in the list and on its page), and each
+  operation in its table an Apdex and an **Impact**: its share of the
+  service's request time, which the table is sorted by. Failed requests
+  count as frustrated. T is 500 ms or set per service with its owner
+  fields; from the agents' duration histogram, interpolated inside a
+  bucket when T or 4T is not a bound. `GET /api/v1/apdex`.
+- **Unusual Claude Code sessions.** The Sessions page marks sessions far
+  above the usual of the last 30 days (above the 95th percentile and at
+  least twice the median) in cost, tokens, API calls, tool calls, prompts
+  or length, with how many times the usual they are: an "Unusual sessions"
+  panel, a badge in the list and an "Only unusual" filter;
+  `GET /api/v1/sessions/outliers`. `ClaudeCodeSessionCostOutlier`
+  (`ai_module_claude`, parameter `outlier_factor`, 2) warns when a session
+  that is still going has cost that many times the 95th percentile.
+- **Status page email updates.** A public status page has a form to
+  subscribe by email, for all components or some. The address is
+  confirmed by a link first; then a mail when a component goes down,
+  degraded or back, and when a notice is posted or updated, changes close
+  together in one mail. Every mail has a link to stop them (and one-click
+  unsubscribe). Admins see and remove subscribers under Alerts → Status
+  page. Needs the Email settings.
+- **Alert contacts' secrets from the secret store.** Any secret field of a
+  contact (a Telegram `bot_token`, a webhook `url`, an SMTP
+  `auth_password`, …) can name a secret in your OpenBao or Vault:
+  `bot_token_secret: alerts/telegram#bot_token`. Only the name is saved;
+  the value is read into memory, read again every minute (a rotated token
+  is in use within a minute) and kept when the store goes down. Alerts →
+  Contacts & routing → **Secrets in contacts** lists every secret field and
+  moves one into the store (also out of the config's history), types a new
+  value or chooses an existing secret, each with your password. New
+  built-in alerts `ContactSecretUnreadable` and `ContactLeftOut`;
+  `GET`/`PUT /api/v1/alerting/secrets`. Contacts written in keep working
+  unchanged.
+- **Error tracking.** A new Errors page: lines with level error, fatal or
+  critical (and panics, tracebacks and stack traces without a level), and
+  failed spans with an exception when there is a trace store, grouped into
+  issues by the error's type and stack frames (or its message as a
+  template), per service. First and last seen, count, the release, an
+  hourly history and the last example, secrets masked. Resolve, Ignore and
+  Reopen; a resolved issue seen again opens as a regression and raises
+  `ErrorIssueBack`; `error_tracking.alert_new` alerts on new ones.
+  `GET /api/v1/errors`.
+- **OTLP JSON in and out.** Explore downloads a log line (or the lines
+  shown), a metric query's result over the range and, on a trace's page,
+  a whole trace as an OTLP JSON file; **Explore → Open a file** shows such
+  a file (logs, metrics, traces, up to 10 MB) without storing it.
+  `/api/v1/otlp/export/…`, `POST /api/v1/otlp/import`.
+- **Which fields exist.** **Fields** under Explore → Logs, **Labels** under
+  Metrics and **Attributes** on a service's page: every field of what the
+  query matches, how many records carry it, its type and its most common
+  values; a click filters on a value. `POST /api/v1/attributes/logs`,
+  `/attributes/spans`.
+- **Reports by email and share links.** A dashboard's Email… sends it
+  daily, weekly or monthly at an hour in a time zone, as HTML mail with the
+  numbers of each panel (no charts: a text sparkline per series); the SLA
+  report page has the same for the SLA report. Missed times are sent once.
+  Share… makes a read-only link to one dashboard for someone without an
+  account: drawn on the server without script, the dashboard's own queries
+  only, variables and range fixed, ending after 1 to 90 days, removable,
+  listed with when it was last opened. Both are listed on the Email page.
+- **Release comparison.** A service's page has a Releases section: the
+  versions (`service.version`) seen in the time range, ordered by when
+  each was first seen, and the newest against the one before (or any two)
+  per endpoint: requests per second, failures, median and 95th
+  percentile, marked when worse or better beyond noise. Each version's
+  numbers come from its own spans, so side-by-side rollouts compare
+  fairly; no deploy time is assumed. The agent's span metrics carry the
+  new label `service_version`; `GET /api/v1/services/{name}/releases`.
+- **Anomaly rules.** `anomaly:` in place of `expr:` fires when a value is
+  unusual for this hour and weekday: more than `sensitivity` spreads from
+  the median of the same time over the last weeks, with a floor so flat
+  series stay quiet. It runs as an ordinary MetricsQL rule, so it
+  backtests like one. Also in Explore's alert form;
+  `POST /api/v1/rules/anomaly`.
+- **Composite rules.** A `type: composite` group combines other alerts'
+  firing states with `and`, `and not` and `or`, matching on shared labels
+  or `on(...)` / `ignoring(...)`, with its own `for` and
+  `keep_firing_for`. Unknown names and circles are refused on save.
+- **Entities on security incidents.** A rule names what its alerts are
+  about with the annotation `entities` (`ip=ssh_from, host=agent`); the
+  SSH rules, Portun's not-through-Jump rule and runtime detections come
+  with it. Incidents about the same address, user or host within 7 days
+  are linked ("Related by entity"), and each entity has a page
+  (`#/entity/ip/…`, linked from incidents and from Explore's fields) with
+  its incidents, SSH attempts, proxy lines and detections.
+  `GET /api/v1/entities/{type}`.
+- **Verdicts on security incidents.** A closed security incident (a
+  detection, or a rule labelled `category: security`) asks whether it
+  was real, a false alarm or benign; each rule's false-alarm rate over
+  30 or 90 days is on the Captures page and in Alerts → Rules.
+  `POST /api/v1/incidents/{id}/verdict`, `GET /api/v1/rules/verdicts`.
 - **Rule backtest.** How often a metric alert rule would have fired over
   the last 1, 3 or 7 days, replayed with the same `for` and
   `keep_firing_for` as live: firings, how long, the highest value, and how
@@ -119,6 +229,14 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Fixed
 
+- **Live tail on a quiet log** no longer hangs or drops. The log store sent
+  nothing, not even its headers, until a line matched (a browser asks for
+  compressed answers, and the store then waits), and the server's write
+  timeout ended every tail after ten minutes. The tail now answers at once,
+  sends an empty line every 15 seconds while quiet, and lasts up to an
+  hour; the page reconnects by itself, picks up where it stopped, and fills
+  in lines that agents delivered late.
+
 - **Runtime events: processes of a new container counted as the host's.**
   A container whose first process ran within two seconds of the agent's
   last look at the cgroups was taken for a host process for as long as it
@@ -134,6 +252,9 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Security
 
+- Built with **Go 1.27.5**, which fixes GO-2026-7037, -7038, -7039, -7049
+  and -7052 in `net/http`, `encoding/json` and `mime/multipart`, code the
+  server, agent and relay use; `golang.org/x/net` 0.64.0 fixes GO-2026-7051.
 - **A cap on the different series one agent writes** (`limits.series_per_hour`,
   per agent under `limits.agents`). Off for vigil-agents unless set; 10 000
   an hour for programs that report another kind
@@ -147,6 +268,9 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Upgrade notes
 
+- The SSH and Portun security rules gain the label `category: security`:
+  their alerts that are firing during the upgrade become new incidents
+  once, and a route matching their labels exactly should allow it.
 - **Runtime events: the built-in rules start reporting** on hosts with
   `security.enabled: true`. Rules in your config named like a built-in one
   (the old example's `shell_in_container`, `became_root`, …) replace it.

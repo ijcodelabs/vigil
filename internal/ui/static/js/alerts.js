@@ -4,15 +4,24 @@ import { Maintenance } from './maintenance.js';
 import { StatusPage } from './statuspage.js';
 import { Oncall } from './oncall.js';
 import { BacktestDialog } from './backtest.js';
+import { Calibration } from './calibration.js';
+import { ContactSecrets } from './contactsecrets.js';
+import { VerdictRates, useVerdictRates } from './security.js';
 
 const AM = '/alertmanager/api/v2';
 const fingerprint = labels => Object.entries(labels).sort().map(([k, v]) => k + '=' + v).join('\u0001');
 
+// anomalyWords says an anomaly block's options the way the alert form offers them.
+function anomalyWords(a) {
+  const dir = { up: 'higher', down: 'lower' }[a.direction] || 'higher or lower';
+  return `${dir} than the last ${a.weeks || 4} weeks by more than ${a.sensitivity || 3} spreads`;
+}
+
 export function Alerts({ route, admin }) {
-  const tabs = [['active', 'Alerts'], ['rules', 'Rules'], ['silences', 'Silences'], ['maintenance', 'Maintenance'], ['checkins', 'Check-ins'], ['oncall', 'On-call'], ['status', 'Status page']];
+  const tabs = [['active', 'Alerts'], ['rules', 'Rules'], ['calibration', 'Calibration'], ['silences', 'Silences'], ['maintenance', 'Maintenance'], ['checkins', 'Check-ins'], ['oncall', 'On-call'], ['status', 'Status page']];
   if (admin) tabs.push(['contacts', 'Contacts & routing']);
   const tab = tabs.some(t => t[0] === route.parts[1]) ? route.parts[1] : 'active';
-  const View = { active: Active, rules: Rules, silences: Silences, maintenance: Maintenance, checkins: Checkins, oncall: Oncall, status: StatusPage, contacts: Contacts }[tab];
+  const View = { active: Active, rules: Rules, calibration: Calibration, silences: Silences, maintenance: Maintenance, checkins: Checkins, oncall: Oncall, status: StatusPage, contacts: Contacts }[tab];
   return html`
     <div class="head"><h1>Alerts</h1><span class="spacer"></span>
       <a class="btn" href="/docs/alerts" target="_blank" rel="noopener">Help</a></div>
@@ -70,6 +79,9 @@ function Rules({ admin }) {
   const [editing, setEditing] = useState(false);
   const [backtest, setBacktest] = useState(null); // { rule, interval }
   const groups = data ? data.data.groups : null;
+  // Verdicts on security incidents, by rule name, for the false-alarm rate.
+  const { data: verdicts } = useVerdictRates(30);
+  const verdictOf = name => verdicts?.rules.find(v => v.rule === name && v.judged > 0);
   const state = r => r.health === 'err' ? html`<${Badge} kind="bad">error<//>`
     : r.type === 'recording' ? html`<${Badge} kind="info">recording<//>`
     : r.state === 'firing' ? html`<${Badge} kind="bad">firing<//>`
@@ -82,6 +94,7 @@ function Rules({ admin }) {
       ${admin && html`<button class="primary" onClick=${() => setEditing(true)}>Edit rule file</button>`}
     </div>
     <${ErrorBox} error=${error} />
+    <${VerdictRates} />
     ${groups && groups.length === 0 && html`<div class="panel empty">No rules yet.${admin && ' Use “Edit rule file” to add some.'}</div>`}
     ${(groups || []).map(g => html`<div class="panel flush">
       <div style="padding: 10px 14px; border-bottom: 1px solid var(--border)"><strong>${g.name}</strong>
@@ -89,7 +102,13 @@ function Rules({ admin }) {
       <table><tbody>${g.rules.map(r => html`<tr>
         <td style="width: 110px">${state(r)}</td>
         <td><strong>${r.name}</strong>${r.duration > 0 && html`<span class="muted"> · for ${r.duration}s</span>`}
-          <div class="mono muted" style="overflow-wrap: anywhere">${r.query}</div>
+          ${r.labels?.category === 'security' && html` <${Badge} kind="info">security<//>`}
+          ${verdictOf(r.name) && html` <span class="muted" title="Verdicts on its incidents in the last 30 days">· ${verdictOf(r.name).false_alarm} of ${verdictOf(r.name).judged} false alarms</span>`}
+          ${r.anomaly ? html`<div class="muted">Unusual for the hour and weekday (${anomalyWords(r.anomaly)}):</div>
+            <div class="mono muted" style="overflow-wrap: anywhere">${r.anomaly.expr}</div>
+            <details><summary class="muted" style="cursor: pointer; font-size: 12px">The expression vigil runs</summary>
+              <div class="mono muted" style="overflow-wrap: anywhere; font-size: 12px">${r.query}</div></details>`
+          : html`<div class="mono muted" style="overflow-wrap: anywhere">${r.query}</div>`}
           ${r.lastError && html`<div class="error">${r.lastError}</div>`}</td>
         <td class="muted" style="white-space: nowrap; text-align: right">${r.health === 'unknown' ? '' : 'checked ' + ago(r.lastEvaluation)}
           ${r.type === 'alerting' && g.type === 'metrics' && html`<div style="margin-top: 4px"><button class="small" title="How often it would have fired over the last days" onClick=${() => setBacktest({ rule: r, interval: g.interval })}>Backtest</button></div>`}</td>
@@ -343,6 +362,7 @@ function ProofCell({ c }) {
 function Contacts() {
   const { data: receivers, error, reload } = useLoad(() => api(AM + '/receivers'));
   const [editing, setEditing] = useState(false);
+  const [version, setVersion] = useState(0); // bumped by a save, so the secrets list reads again
   return html`
     <div class="row" style="margin-bottom: 14px">
       <span class="muted">Who is told about which alert. This is Alertmanager's configuration format.</span><span class="spacer"></span>
@@ -355,14 +375,15 @@ function Contacts() {
         <p class="muted" style="margin-bottom: 0">Only the placeholder contact exists, so no notifications are sent yet.</p>`}
     </div>
     <${Deliveries} />
+    <${ContactSecrets} version=${version} onChanged=${reload} />
     <div class="panel"><h2>Who would be told</h2>
       <p class="muted" style="margin-top: 0">The labels of an alert, and the routing in use: which contacts it reaches, how it is grouped, and a test for each.</p>
       <${RouteCheck} /></div>
     ${editing && html`<${YamlEditor} title="Contacts & routing"
-      help="Routes, receivers (email, Slack, webhook, PagerDuty, …), inhibit rules and time intervals. Passwords and webhook URLs in here are stored on the server as written."
+      help="Routes, receivers (email, Slack, webhook, PagerDuty, …), inhibit rules and time intervals. Passwords and webhook URLs written in here are stored on the server as written; to read one from the secret store instead, write the field with _secret added and the secret's path#field (bot_token_secret: alerts/telegram#bot_token), or use Move to the store under Secrets in contacts."
       load=${() => api('/api/v1/alerting/config')} save=${text => api('/api/v1/alerting/config', { method: 'PUT', body: text })}
       history="/api/v1/alerting/config/versions"
       tools=${text => html`<details style="margin-top: 10px"><summary class="muted" style="cursor: pointer">Try this text before saving: who would be told, and a test message</summary>
         <div style="margin-top: 8px"><${RouteCheck} config=${text} /></div></details>`}
-      onClose=${saved => { setEditing(false); if (saved) reload(); }} />`}`;
+      onClose=${saved => { setEditing(false); if (saved) { reload(); setVersion(v => v + 1); } }} />`}`;
 }

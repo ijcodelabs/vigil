@@ -49,6 +49,9 @@ type principal struct {
 	// Issuer is true for a token that may only issue evidence grants
 	// (evidencegrants.go); it reads nothing itself.
 	Issuer bool `json:"issuer,omitempty"`
+	// SSO is true for an account that signs in through the identity
+	// provider: it has no password in vigil.
+	SSO bool `json:"sso,omitempty"`
 	// session is the id of the session the caller signed in with, if any.
 	session string
 }
@@ -106,7 +109,8 @@ func (s *Server) identify(r *http.Request) (p *principal, viaCookie bool) {
 	if err != nil || !found {
 		return nil, false
 	}
-	return &principal{User: user, Role: role, session: c.Value}, true
+	key, _ := s.store.UserSSO(user)
+	return &principal{User: user, Role: role, SSO: key != "", session: c.Value}, true
 }
 
 // bootstrapUser marks a session opened with the admin token before any
@@ -410,6 +414,12 @@ func (s *Server) handlePutUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, oldRole, exists, _ := s.store.UserAuth(name)
+	if key, _ := s.store.UserSSO(name); key != "" {
+		// Its role comes from the provider's groups at every sign-in, and it
+		// has no password to set.
+		http.Error(w, "this account signs in through single sign-on: its role comes from the provider's groups; delete it to end its access until the next sign-in", http.StatusConflict)
+		return
+	}
 	if !exists && in.Password == "" {
 		http.Error(w, "a new user needs a password", http.StatusBadRequest)
 		return
@@ -450,15 +460,15 @@ func (s *Server) handlePutUser(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// lastAdmin reports whether name is the only admin account.
+// lastAdmin reports whether name is the only admin account with a password.
+// Accounts from single sign-on do not count: the provider must never be
+// the only way in.
 func (s *Server) lastAdmin(name string) bool {
-	users, _ := s.store.Users()
-	for _, u := range users {
-		if u.Role == RoleAdmin && u.Name != name {
-			return false
-		}
+	if key, _ := s.store.UserSSO(name); key != "" {
+		return false
 	}
-	return true
+	n, err := s.store.PasswordAdmins(name)
+	return err != nil || n == 0
 }
 
 func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
@@ -484,6 +494,10 @@ func (s *Server) handleOwnPassword(w http.ResponseWriter, r *http.Request) {
 	hash, role, found, _ := s.store.UserAuth(p.User)
 	if !found {
 		http.Error(w, "this sign-in has no password of its own; create a user account first", http.StatusBadRequest)
+		return
+	}
+	if p.SSO {
+		http.Error(w, "your account signs in through single sign-on; change your password at the provider", http.StatusBadRequest)
 		return
 	}
 	// Guessing the current password from a borrowed session is limited too.
