@@ -99,7 +99,9 @@ large fleets. Expect rough edges, and please say what you find.
   comes from your alerts (several kinds of alert per component, grouped
   under headings), notices you write, maintenance, 90 days of history;
   internal components only for signed-in users, so a public page shows
-  the services and not what is behind them. [Status page](docs/alerts.md#status-page)
+  the services and not what is behind them; email updates for anyone who
+  subscribes (double opt-in, one mail per burst of changes, one-click
+  unsubscribe). [Status page](docs/alerts.md#status-page)
 - **Maintenance windows**: planned work, once or weekly, silences the alerts
   it covers and tells their contacts once. **Ignore** keeps alerts that are
   wrong on purpose quiet until you stop it.

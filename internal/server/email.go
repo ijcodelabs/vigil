@@ -17,8 +17,8 @@ import (
 // relay's password is never kept there. It lives in the secret store (use
 // smtp_password): the page either writes a typed password into the store
 // or points at a secret that is already there. Alerts keep going through
-// Alertmanager's own email receivers; this is for vigil's own mail (a test
-// now, status page subscriptions and on-call pages later).
+// Alertmanager's own email receivers; this is for vigil's own mail (a test,
+// on-call pages, status page subscriptions).
 
 const settingSMTP = "smtp"
 

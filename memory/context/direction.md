@@ -72,8 +72,8 @@ committed and opened as a PR on their word.
    exclusion is not built yet. The status page shows them (step 3).
 3. **Status page**, built 2026-11-29 at `/status`: components by alert
    matchers, notices, maintenance, 90 days; internal unless `public: true`.
-   Email subscriptions (double opt-in) can use the Email settings (built
-   2026-12-01); not built yet.
+   Email subscriptions (double opt-in, public pages only) built
+   2026-12-11 on the Email settings.
 4. **People on incidents**, built 2026-11-29: declare, owner, severity,
    updates, resolve (declared ones), a timeline with vigil's config changes;
    `ack_url` on every alert (signed, 7 days), with Escalate since on-call

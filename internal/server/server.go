@@ -120,6 +120,12 @@ type Server struct {
 	ai      ai.Provider
 	views   viewState   // views.go: turns in flight
 	markers markerCache // markers.go
+
+	// Status page subscriptions (statussubs.go): the subscribe limits, a
+	// kick to send the outbox now, and since when news has been waiting.
+	subLimits     windowCounter
+	statusKick    chan struct{}
+	statusPending time.Time
 }
 
 func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
@@ -170,6 +176,9 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 		err = initStatusPage(st.db)
 	}
 	if err == nil {
+		err = initStatusSubs(st.db)
+	}
+	if err == nil {
 		err = initPostmortems(st.db)
 	}
 	if err == nil {
@@ -197,7 +206,8 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 		limiter: ingestLimiter{buckets: map[string]*bucket{}},
 		series:  seriesLimiter{agents: map[string]*seriesSeen{}},
 		tokens:  map[string]string{}, touched: map[string]touchState{},
-		http: &http.Client{Timeout: 30 * time.Second}}
+		statusKick: make(chan struct{}, 1),
+		http:       &http.Client{Timeout: 30 * time.Second}}
 	s.openVault()
 	if a := cfg.AI; a.Provider == "anthropic" {
 		key := ai.FileKey(a.APIKeyFile)
@@ -343,6 +353,7 @@ func (s *Server) Handler() http.Handler {
 	s.oncallRoutes(mux)
 	s.pagingRoutes(mux)
 	s.statusRoutes(mux)
+	s.statusSubsRoutes(mux)
 	s.incidentWorkRoutes(mux)
 	s.postmortemRoutes(mux)
 	s.serviceInfoRoutes(mux)
@@ -491,6 +502,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.checkinLoop(ctx)
 	go s.maintenanceLoop(ctx)
 	go s.statusLoop(ctx)
+	go s.statusMailLoop(ctx)
 	go s.pagingLoop(ctx)
 	go s.checkLoop(ctx)
 	go s.liveSessionLoop(ctx)

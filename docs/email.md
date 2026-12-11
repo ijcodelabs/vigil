@@ -1,7 +1,8 @@
 # Email
 
-vigil can send email of its own through an SMTP relay you name: for now a
-test message, later the status page's subscribers and on-call pages.
+vigil can send email of its own through an SMTP relay you name: a test
+message, on-call pages, and updates to the [status page's
+subscribers](alerts.md#email-updates).
 Alerts are not affected; they go through the contacts on the Alerts page
 (Alertmanager's email receivers keep their own settings).
 
@@ -62,6 +63,4 @@ machine.
 
 ## Not yet
 
-- Status page subscriptions and on-call pages by email: they use these
-  settings once they are built.
 - HTML mail; vigil sends plain text.
