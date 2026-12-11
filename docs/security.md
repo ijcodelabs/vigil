@@ -231,6 +231,87 @@ fields.
 2. It is raised as an [alert](alerts.md) at once, named after the rule,
    with labels `agent`, `severity` and `container`. Route it like any other.
 3. If the rule says `capture: true`, a capture is saved.
+4. It becomes a security [incident](alerts.md#incidents) on Home, about
+   the host and, when the event has them, the remote address (`addr`) and
+   the file (`path`): see Entities below. When it is over it asks for a
+   verdict.
+
+## Entities
+
+An entity is a thing a security alert is about: an address, a user, a
+host, a file, a URL, an email address or a file hash. Incidents about the
+same entity are linked, so one address that fails SSH on three hosts and
+is refused by the proxy reads as one story, not four alerts.
+
+- **Where they come from.** A rule names its entities in the annotation
+  `entities`, as `type=field` pairs; the field is one of the alert's
+  labels (for a log rule, a `stats by` field), or else an annotation:
+
+  ```yaml
+  - alert: SshPasswordLogin
+    expr: '... | stats by (agent, ssh_user, ssh_from) count() as logins'
+    labels: {severity: warning, category: security}
+    annotations:
+      entities: "ip=ssh_from, user=ssh_user, host=agent"
+  ```
+
+  Types: `ip`, `user`, `host`, `email`, `url`, `file`, `hash`. A type that
+  is not one of these is refused when the rule file is saved. Values that
+  do not fit their type (an address that is not one, a loopback address,
+  `-`) are left out. The SSH rules (`sshd` integration) and Portun's
+  `SshLoginNotThroughPortunJump` come with it filled in; runtime detections
+  carry `host`, and `ip` and `file` when the event has an address or a path.
+  A detection's alert is per rule and place, not per event: its incident
+  keeps every address and path it was seen with while it lasted (checked
+  every 15 seconds, so two events within the same 15 seconds may keep only
+  the second).
+- **Related by entity.** The incident dialog lists what it is about
+  (click one for its page) and the other incidents that share an entity and
+  began within 7 days of it, those sharing the most first.
+- **The entity page** (`#/entity/ip/203.0.113.7`) shows, over the last
+  day, 7 or 30 days: the incidents about it (incidents are kept 30 days),
+  first and last seen, and its log lines with counts, by source:
+
+  | Type | Where vigil looks |
+  |------|-------------------|
+  | `ip` | SSH lines by `ssh_from` (failed and accepted counted), proxy lines (HAProxy, nginx) by `client` (refusals 401/403/429 counted), runtime detections by `addr` |
+  | `user` | SSH lines by `ssh_user`, proxy lines by `user` |
+  | `host` | SSH lines and runtime detections of that agent |
+  | `file` | runtime detections by `path` |
+  | `url` | proxy lines by `path` (a full URL is cut to its path) |
+  | `email`, `hash` | any log line naming it (`user_email` for an email) |
+
+  SSH lines count only under sshd's own unit, as in the SSH rules. Each
+  source links to Explore with its query.
+- **From Explore:** in a log line's fields, `ssh_from`, `client`, `addr`,
+  `ssh_user`, `user_email` and a detection's `path` link to the entity page.
+
+## Verdicts
+
+A security incident is one from a runtime detection, or from an alert
+whose rule has the label `category: security` (the SSH rules, Portun's
+break-glass, unknown-source and not-through-Jump rules). Once it is closed it asks,
+on its page, for a verdict:
+
+- **Real**: it was what the rule looks for.
+- **False alarm**: it was not; the rule fired on something it should not.
+- **Benign, expected**: it happened and was expected (planned work, a
+  known job).
+
+A note says why. Admins give it; it can be given while the incident is
+still open, and changed later; each one goes into the incident's timeline.
+Home lists closed security incidents of the last 7 days that have none
+yet.
+
+Counted per rule, over the last 30 or 90 days of incidents, the verdicts
+give each rule's **false-alarm rate** (false alarms of those judged) and
+how many were not real (false alarms and benign). The table is on the
+Captures page and at the top of Alerts → Rules, sortable by any column;
+each rule in the list also says "n of m false alarms". A rule that is
+often wrong is the one to tune (a narrower filter, an exception in a
+profile) or to drop. Verdicts are kept 400 days, longer than the
+incidents, so the 90 days hold even though an incident is kept 30;
+"no verdict" is counted from the incidents still kept.
 
 ## Captures
 

@@ -48,6 +48,9 @@ func (s *Server) incidentLoop(ctx context.Context) {
 			if err := s.incidents.Prune(ctx, now.Add(-incidentRetention)); err != nil && ctx.Err() == nil {
 				s.log.Warn("pruning old incidents failed", "err", err)
 			}
+			if err := s.incidents.PruneVerdicts(ctx, now.Add(-verdictKeep)); err != nil && ctx.Err() == nil {
+				s.log.Warn("pruning old verdicts failed", "err", err)
+			}
 			lastPrune = now
 		}
 		select {
@@ -166,8 +169,15 @@ func (s *Server) briefing(ctx context.Context, user string, now time.Time) (map[
 	if err != nil {
 		return nil, err
 	}
+	// Closed security incidents nobody has judged yet: the verdict is
+	// asked when one closes, and this keeps asking.
+	verdict, err := s.incidents.NeedVerdict(ctx, now.Add(-7*24*time.Hour), 20)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{"user": user, "generated": now.UTC(), "open": open, "resolved": recent,
-		"since": since, "coverage": cov, "coming": coming, "spend": s.spendState.Load(), "noisy": noisy}, nil
+		"since": since, "coverage": cov, "coming": coming, "spend": s.spendState.Load(), "noisy": noisy,
+		"need_verdict": verdict}, nil
 }
 
 // handleBriefingSeen moves the caller's "seen up to" marker to the event
@@ -218,14 +228,14 @@ func (s *Server) handleIncident(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	in, events, err := s.incidents.Get(r.Context(), id)
+	out, err := s.incidentDetail(r.Context(), id)
 	switch {
 	case errors.Is(err, incidents.ErrNotFound):
 		http.NotFound(w, r)
 	case err != nil:
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	default:
-		writeJSON(w, map[string]any{"incident": in, "events": events})
+		writeJSON(w, out)
 	}
 }
 

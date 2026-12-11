@@ -1,5 +1,6 @@
 import { html, useState, useMemo, api, useLoad, Badge, ErrorBox, ago } from './lib.js';
 import { parseLines } from './explore.js';
+import { VerdictRates } from './security.js';
 
 const SEVERITY = { critical: 'bad', warning: 'warn', info: 'info' };
 const TYPES = ['exec', 'exit', 'connect', 'listen', 'open', 'setuid'];
@@ -26,6 +27,7 @@ function CaptureList() {
       <a href="#/explore/logs?q=source%3Asecurity&last=86400">All detections in Explore</a>
       <a class="btn" href="/docs/security" target="_blank" rel="noopener">Help</a></div>
     <${ErrorBox} error=${error} />
+    <${VerdictRates} empty="No verdicts yet. A closed security incident asks for one on its page (Home)." />
     <div class="panel flush">${!data ? html`<div class="empty">Loading…</div>` : data.length === 0
       ? html`<div class="empty">No captures yet. A capture is saved when a security rule with <code>capture: true</code> fires on an agent.</div>`
       : html`<table>
