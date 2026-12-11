@@ -16,6 +16,15 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Error tracking.** A new Errors page: lines with level error, fatal or
+  critical (and panics, tracebacks and stack traces without a level), and
+  failed spans with an exception when there is a trace store, grouped into
+  issues by the error's type and stack frames (or its message as a
+  template), per service. First and last seen, count, the release, an
+  hourly history and the last example, secrets masked. Resolve, Ignore and
+  Reopen; a resolved issue seen again opens as a regression and raises
+  `ErrorIssueBack`; `error_tracking.alert_new` alerts on new ones.
+  `GET /api/v1/errors`.
 - **Rule backtest.** How often a metric alert rule would have fired over
   the last 1, 3 or 7 days, replayed with the same `for` and
   `keep_firing_for` as live: firings, how long, the highest value, and how

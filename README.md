@@ -106,6 +106,10 @@ large fleets. Expect rough edges, and please say what you find.
   hours, with layers and overrides), who is on call now and next, the name
   on every alert a schedule covers, a page by email or Telegram when one
   starts, and escalation when nobody acknowledges. [On-call](docs/alerts.md#on-call-schedules)
+- **Errors grouped into issues**: error lines, panics, tracebacks and stack
+  traces (and failed spans with an exception) grouped by a fingerprint of
+  their type and stack, with first and last seen, counts and the release;
+  resolve one, and it alerts if it comes back. [Errors](docs/errors.md)
 - **Check-ins**: backups and cron jobs call vigil when they finish; an alert
   when one is late or reports a failure, with each run's duration and
   history.
@@ -174,7 +178,7 @@ large fleets. Expect rough edges, and please say what you find.
 ### Looking at it
 
 - **Web interface**: Home, Dashboards, Explore (with saved queries),
-  Services, Sessions, Alerts, Captures, Fleet, Users, Secrets, Email; admin and
+  Services, Errors, Sessions, Alerts, Captures, Fleet, Users, Secrets, Email; admin and
   viewer accounts. Three looks (dark, light and "tempest", teal on deep
   navy) and a sidebar that folds to icons, both remembered per browser;
   on a phone the pages are a row that scrolls sideways.

@@ -116,8 +116,9 @@ type Server struct {
 	spendState    atomic.Pointer[Spend]
 	// ai explains incidents (explain.go); nil when no provider is set up.
 	ai      ai.Provider
-	views   viewState   // views.go: turns in flight
-	markers markerCache // markers.go
+	views   viewState      // views.go: turns in flight
+	markers markerCache    // markers.go
+	errScan errorScanState // errors.go
 }
 
 func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
@@ -184,6 +185,9 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	}
 	if err == nil {
 		err = initEscalation(st.db)
+	}
+	if err == nil {
+		err = initErrors(st.db)
 	}
 	if err != nil {
 		st.Close()
@@ -337,6 +341,7 @@ func (s *Server) Handler() http.Handler {
 	s.postmortemRoutes(mux)
 	s.serviceInfoRoutes(mux)
 	s.ignoreRoutes(mux)
+	s.errorRoutes(mux)
 	mux.Handle("GET /docs/", ui.DocsHandler())
 	mux.Handle("/", ui.Handler())
 	return s.hardened(traced(mux))
@@ -478,6 +483,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.vaultLoop(ctx)
 	go s.deliveryLoop(ctx)
 	go s.checkinLoop(ctx)
+	go s.errorLoop(ctx)
 	go s.maintenanceLoop(ctx)
 	go s.statusLoop(ctx)
 	go s.pagingLoop(ctx)

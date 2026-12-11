@@ -2006,6 +2006,68 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
 
+## Error tracking (built 2026-12-11, branch errors/tracking)
+
+Item 4 of gaps.md's second comparison.
+
+- `internal/errtrack`: pure parsing and fingerprints. `Parse` reads Go
+  panics (first goroutine only), Python tracebacks (chained: all frames,
+  the last exception's type), JVM stacks (`at x.y(Z.java:1)`, `Caused by`
+  as a frame) and JavaScript stacks (`at fn (file:l:c)`). Frames are the
+  function and the file's base name with all digits, addresses and bundle
+  hashes taken out; recursion repeats collapse. The fingerprint is a hash
+  of service + language + type + frames; without a stack, service + type +
+  `Template(first line)` (uuids, hex, numbers, quoted values, paths, URLs,
+  e-mails replaced). The message never counts when there is a stack.
+- `internal/server/errors.go`: `errorLoop` every minute reads, per origin
+  (logs; traces when `storage.traces_url` is set), the window from its
+  saved position to now − 30 s (first pass 1 h back, after a stop at most
+  24 h) with `| sort by (_time) | limit max_lines`; a full page means a
+  burst: the rest of the window is counted (`stats count()`) as skipped
+  and passed over, so the scan never falls behind. Error lines: `level`
+  matching err/error/fatal/crit/critical/alert/emerg/panic/severe in any
+  case, or no level and a panic/traceback/`\n  at` frame in `_msg`;
+  `source=security` left out; `error_tracking.filter` appended. OTLP
+  records' `exception_type/_message/_stacktrace` fields are used when
+  present. Spans: `status_code:2` rows, any field ending in
+  `exception.type/.message/.stacktrace` (not checked against a real
+  VictoriaTraces: none reachable; field naming assumed from the suffix).
+- Tables `error_issues` (one row per fingerprint, status open/resolved/
+  ignored, status_at/by, regressions, regressed_at, first/last release
+  from `service.version`/`version`/`release`/`app_version`, last example
+  capped at 8 KiB, the Explore query), `error_counts` (issue × hour, 14
+  days), `error_scan` (position per origin, written in the same
+  transaction as the counts). At most 10,000 issues; past that counted
+  as overflow.
+- Service = first of service, app, container, pod, unit, identifier, else
+  the agent; part of the fingerprint, so one error in two services is two
+  issues.
+- Secrets and e-mails are masked (`outboundMask`) before parsing, so title,
+  example and query never hold one; the query's linePattern turns the
+  masks back into `\S+` so it still matches the stored lines.
+- Regression: a resolved issue with a line whose `_time` is after the
+  resolution (not merely read after it) opens again, `regressions++`,
+  and `ErrorIssueBack` goes to Alertmanager via `am.Send` like detections
+  (labels alertname, severity, source=errors, service, issue, agent;
+  ends by itself after 10 min, so once). `ErrorIssueNew` only with
+  `error_tracking.alert_new`. Ignored issues count, never alert. A status
+  change by hand clears the regression flag.
+- API: `GET /api/v1/errors` (filters status/service/q, sort, 24 hourly
+  counts per issue, scan state), `GET /api/v1/errors/{id}` (48 h, 14 d),
+  `POST /api/v1/errors/{id}/status` (admin). UI: top-level Errors page
+  (`errors.js`), list with bar sparklines and an issue view with Resolve /
+  Ignore / Reopen and "Its lines in Explore".
+- Checked against the test VM's VictoriaLogs with synthetic lines
+  (`errtrack_test=1`, apps `errtrack-*`) and a local server with
+  `filter: errtrack_test:=1`: 6 error lines of 7 found (the info one not),
+  4 issues (Python ×2 and Go ×2 grouped across values and paths), each
+  issue's query found its lines; resolve + a new line → reopened,
+  regression, one `ErrorIssueBack` in Alertmanager; ignored issue counted,
+  no alert. The VM's real lines have no error-level lines at all.
+- Not built: source maps, merging issues by hand, comments, per-agent
+  counts, reading errors from ingest instead of the store, issues on
+  Home or in incidents, trace exceptions checked for real.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes
