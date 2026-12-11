@@ -16,6 +16,13 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Apdex and endpoint impact on the Services pages.** Every service gets
+  an Apdex score with its band (in the list and on its page), and each
+  operation in its table an Apdex and an **Impact**: its share of the
+  service's request time, which the table is sorted by. Failed requests
+  count as frustrated. T is 500 ms or set per service with its owner
+  fields; from the agents' duration histogram, interpolated inside a
+  bucket when T or 4T is not a bound. `GET /api/v1/apdex`.
 - **Rule backtest.** How often a metric alert rule would have fired over
   the last 1, 3 or 7 days, replayed with the same `for` and
   `keep_firing_for` as live: firings, how long, the highest value, and how

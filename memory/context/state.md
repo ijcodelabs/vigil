@@ -2006,6 +2006,30 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
 
+## Apdex and endpoint impact (built 2026-12-11, branch svc/apdex)
+
+- `GET /api/v1/apdex` (`internal/server/apdex.go`): Apdex per service over
+  `start`..`end`, or with `?service=` that service and each of its request
+  operations (server and consumer spans) with Apdex, rate, errors, average,
+  time spent and impact (share of the service's duration sum), sorted by
+  impact. Two queries for all services, four for one; none depends on T, so
+  every service is scored with its own T from the same answers.
+- Satisfied/tolerating come from `traces_span_duration_seconds_bucket`
+  with `status="ok"` only, the total from `traces_spans_total` (all
+  statuses): failed requests are frustrated. T or 4T between bucket bounds
+  is interpolated linearly (as histogram_quantile does) and flagged
+  `interpolated`; 25 ms, 250 ms and 2.5 s are exact. Default T 500 ms.
+- T per service: `apdex_ms` in `service_info` (new column), set with the
+  owner fields (PUT replaces all four; 1..7500 ms so 4T stays within 30 s).
+- UI (`services.js`): Apdex column in the Services list, score + band +
+  counts above the operations table, Impact (bar + %) and Apdex columns,
+  sorted by impact (click Per second / Impact to switch), Apdex T in the
+  owner form.
+- Checked against VictoriaMetrics with synthetic `apdextest_` series (the
+  same queries with the prefix put in): numbers as worked out by hand.
+- Not built: T per operation, Apdex over time (a chart), Apdex in SLOs or
+  alert rules.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes

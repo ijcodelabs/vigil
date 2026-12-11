@@ -150,7 +150,8 @@ agent's tokens file itself (its first token is used).
 ## What you get
 
 **Services** lists every service with its request rate, share of failed
-requests, and median and 95th-percentile duration over the chosen time.
+requests, median and 95th-percentile duration and its Apdex over the
+chosen time.
 "Requests" are what a service was asked to do: its *server* and *consumer*
 spans.
 
@@ -167,6 +168,38 @@ query or message it handles or sends), what it depends on (other services,
 databases, queues, outside hosts, taken from its client spans) and who
 calls it, and its stored traces: filter to failed ones, slow ones, or one
 operation.
+
+### Apdex and impact
+
+**Apdex** is one number from 0 to 1 for how satisfied a service's users
+are, over its requests (server and consumer spans):
+
+    Apdex = (satisfied + tolerating / 2) / all requests
+
+A request is *satisfied* when it took at most **T**, *tolerating* when it
+took at most 4T, and *frustrated* when it was slower or **failed** (a
+failed request counts as frustrated however fast it was). The bands:
+excellent from 0.94, good from 0.85, fair from 0.70, poor from 0.50,
+unacceptable below. The service list has a column, the service page shows
+the score with its band and the counts, and every operation in its table
+has its own score, with the service's T. Hover a score for its counts.
+
+T is 500 ms unless set: admins set it per service with its owner fields
+(**Apdex T**, 1 to 7500 ms). The counts come from the duration histogram
+the agents count from every request, whose bounds are fixed (5, 10, 25, 50,
+100, 250, 500 ms, 1, 2.5, 5, 10, 30 s). When T or 4T falls between two
+bounds, the requests in that bucket are taken as spread evenly over it and
+counted in part: the same assumption the percentiles make. The default
+500 ms is exact for T but not for 4T (2 s lies between 1 and 2.5 s). T of
+**25 ms, 250 ms or 2.5 s** puts both on bounds and is exact.
+
+**Impact** in the operations table is each request operation's share of
+the time the service spent on requests: its rate times its average
+duration. The table is sorted by it, so the operation that costs users the
+most time is on top: a rare slow one can come before a frequent fast one.
+Click **Per second** to sort by rate instead, **Impact** to go back.
+Operations the service calls itself (client and internal spans) come after
+the requests and have no impact or Apdex.
 
 **Did a change help?** on a service's page compares the time before a
 moment you give (a deploy, a configuration change) with the same time after
@@ -185,7 +218,7 @@ through OpenTelemetry attach the trace id), and a log line with a
 ### Who owns a service
 
 Under a service's name, admins can set its **owner** (a team or a person),
-a **runbook** link and a **chat channel**. Every alert whose `service`
+a **runbook** link, a **chat channel** and its **Apdex T** (above). Every alert whose `service`
 label names the service then carries them as the annotations
 `service_owner`, `runbook_url` and `chat_channel`, so a message template
 can say who to call and what to read first:
@@ -195,7 +228,7 @@ can say who to call and what to read first:
 {{ with .Annotations.runbook_url }}<a href="{{ . }}">Runbook</a>{{ end }}
 ```
 
-Emptying all three removes them.
+Emptying all four removes them.
 
 ## Counting versus storing
 
@@ -309,6 +342,9 @@ bearer token.
   (`peer.service`, `db.system`, `messaging.system`, `server.address`). A
   client span that names nothing is not shown as a dependency.
 - Traces need VictoriaTraces; there is no fallback to another store.
+- Apdex is interpolated inside a histogram bucket unless T and 4T are
+  both bucket bounds (25 ms, 250 ms, 2.5 s); a T set per operation is not
+  possible, only per service.
 - Sampling is decided when a span arrives, not after the trace is complete,
   so "store every trace in which anything failed" is not possible; the
   failed span itself is stored.
