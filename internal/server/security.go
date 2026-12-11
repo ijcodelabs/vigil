@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ijcodelabs/vigil/internal/alerting"
+	"github.com/ijcodelabs/vigil/internal/entities"
 	"github.com/ijcodelabs/vigil/internal/events"
 	"github.com/ijcodelabs/vigil/internal/model"
 )
@@ -159,7 +160,17 @@ func (s *Server) handleDetections(w http.ResponseWriter, r *http.Request) {
 		if ev.Container != "" {
 			labels["container"] = ev.Container
 		}
-		ann := map[string]string{"summary": d.Summary}
+		// What it is about, for linking it to other incidents: the host,
+		// and the address or file of the event. The alert is per rule and
+		// place, so these are the latest event's; the incident keeps every
+		// value it was seen with.
+		ann := map[string]string{"summary": d.Summary, entities.Annotation: "host=agent, ip=addr, file=path"}
+		if ev.Addr != "" && !ev.Unix {
+			ann["addr"] = ev.Addr
+		}
+		if ev.Path != "" {
+			ann["path"] = ev.Path
+		}
 		if d.CaptureID != "" {
 			ann["capture_id"] = d.CaptureID
 			ann["capture"] = strings.TrimRight(s.cfg.ExternalURL, "/") + "/#/captures/" + d.CaptureID

@@ -16,6 +16,19 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Entities on security incidents.** A rule names what its alerts are
+  about with the annotation `entities` (`ip=ssh_from, host=agent`); the
+  SSH rules, Portun's not-through-Jump rule and runtime detections come
+  with it. Incidents about the same address, user or host within 7 days
+  are linked ("Related by entity"), and each entity has a page
+  (`#/entity/ip/…`, linked from incidents and from Explore's fields) with
+  its incidents, SSH attempts, proxy lines and detections.
+  `GET /api/v1/entities/{type}`.
+- **Verdicts on security incidents.** A closed security incident (a
+  detection, or a rule labelled `category: security`) asks whether it
+  was real, a false alarm or benign; each rule's false-alarm rate over
+  30 or 90 days is on the Captures page and in Alerts → Rules.
+  `POST /api/v1/incidents/{id}/verdict`, `GET /api/v1/rules/verdicts`.
 - **Rule backtest.** How often a metric alert rule would have fired over
   the last 1, 3 or 7 days, replayed with the same `for` and
   `keep_firing_for` as live: firings, how long, the highest value, and how
@@ -147,6 +160,9 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Upgrade notes
 
+- The SSH and Portun security rules gain the label `category: security`:
+  their alerts that are firing during the upgrade become new incidents
+  once, and a route matching their labels exactly should allow it.
 - **Runtime events: the built-in rules start reporting** on hosts with
   `security.enabled: true`. Rules in your config named like a built-in one
   (the old example's `shell_in_container`, `became_root`, …) replace it.

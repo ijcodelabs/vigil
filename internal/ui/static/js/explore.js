@@ -1,5 +1,6 @@
 import { html, useState, useEffect, useRef, api, useLoad, setParams, Tabs, ErrorBox, Dialog, fmtNum, fmtUnit } from './lib.js';
 import { Preview, Answer } from './home.js';
+import { entityOfField, entityHref } from './security.js';
 import uPlot from '../vendor/uPlot.esm.js';
 import { QueryTools, remember } from './saved.js';
 import { TimeRange, RANGES } from './timerange.js';
@@ -613,7 +614,8 @@ function LogRow({ row, onFilter, onDrop, onExplain }) {
     ${open && html`<div class="logfields" onClick=${e => e.stopPropagation()}><table>
       ${Object.entries(row).filter(([k]) => !HIDDEN.has(k)).sort().map(([k, v]) => html`<tr>
         <td>${k}</td><td>${k === 'trace_id' && /^[0-9a-f]{16,32}$/.test(v)
-          ? html`<a href=${`#/services/~trace/${v}?t=${Math.round(t.getTime() / 1000)}`} title="Open the trace this line belongs to">${v}</a>` : v}</td>
+          ? html`<a href=${`#/services/~trace/${v}?t=${Math.round(t.getTime() / 1000)}`} title="Open the trace this line belongs to">${v}</a>`
+          : entityOfField(row, k) ? html`<a href=${entityHref(entityOfField(row, k), v)} title="Everything vigil knows about it: incidents, SSH, proxy and runtime events">${v}</a>` : v}</td>
         <td style="white-space: nowrap"><button class="link" title="Show only lines with this value" onClick=${() => onFilter(k, v)}>filter</button>
           <button class="link" style="margin-left: 10px" title="Hide lines with this value" onClick=${() => onFilter(k, v, true)}>exclude</button></td></tr>`)}
     </table>

@@ -261,6 +261,7 @@ func (s *Server) Handler() http.Handler {
 	s.authRoutes(mux)
 	s.fleetRoutes(mux)
 	s.briefingRoutes(mux)
+	s.entityRoutes(mux)
 	s.explainRoutes(mux)
 	s.viewRoutes(mux)
 	s.logLineRoutes(mux)

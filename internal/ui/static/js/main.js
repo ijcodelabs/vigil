@@ -10,6 +10,7 @@ import { Home } from './home.js';
 import { Secrets } from './secrets.js';
 import { Email } from './email.js';
 import { SLOs } from './slos.js';
+import { Entity } from './security.js';
 
 const pages = [
   ['home', 'Home', Home],
@@ -24,6 +25,9 @@ const pages = [
   ['users', 'Users', Users, 'admin'],
   ['secrets', 'Secrets', Secrets, 'admin'],
   ['email', 'Email', Email, 'admin'],
+  // Reached by links (an address on an incident, a field in Explore), not
+  // listed in the sidebar.
+  ['entity', 'Entity', Entity, 'hidden'],
 ];
 
 // Sidebar icons. Plain inline SVG, one per page plus the footer actions, so
@@ -84,7 +88,7 @@ function App() {
   if (me === null) return html`<${Login} onDone=${check} />`;
 
   const admin = me.role === 'admin';
-  const visible = pages.filter(p => !p[3] || (p[3] === 'admin' && admin) || (p[3] === 'ai' && (ai || route.parts[0] === 'sessions')) || (p[3] === 'slo' && (slos || admin || route.parts[0] === 'slos')));
+  const visible = pages.filter(p => !p[3] || (p[3] === 'admin' && admin) || (p[3] === 'ai' && (ai || route.parts[0] === 'sessions')) || (p[3] === 'slo' && (slos || admin || route.parts[0] === 'slos')) || (p[3] === 'hidden' && route.parts[0] === p[0]));
   const [id, , Page] = visible.find(p => p[0] === route.parts[0]) || visible[0];
   const logout = () => api('/api/v1/logout', { method: 'POST' }).then(() => setMe(null));
   const toggleCollapsed = () => setCollapsed(c => {
@@ -96,7 +100,7 @@ function App() {
   return html`<div class=${collapsed ? 'shell collapsed' : 'shell'}>
     <aside class="side">
       <div class="brand"><i></i><span class="brandname">vigil</span></div>
-      <nav class="nav">${visible.map(([pid, label]) =>
+      <nav class="nav">${visible.filter(p => p[3] !== 'hidden').map(([pid, label]) =>
         html`<a class=${pid === id ? 'on' : ''} href="#/${pid}"><span class="ic">${icon[pid]}</span><span class="lbl">${label}</span></a>`)}</nav>
       <span class="spacer"></span>
       <nav class="nav"><a href="/docs/" target="_blank" rel="noopener"><span class="ic">${icon.docs}</span><span class="lbl">Docs</span></a></nav>

@@ -145,8 +145,9 @@ rules:
       # nobody configured. The token names are Portun's emitter ids.
       - alert: PortunEventsFromUnknownSource
         expr: '_time:5m logger:="portun.audit" !(agent:~"^(${event_agents})$" emitter:~"^(${emitters})$" service_instance:~"^(${emitters})$") | stats by (agent, emitter, service_instance) count() as events'
-        labels: {severity: warning}
+        labels: {severity: warning, category: security}
         annotations:
+          entities: "host=agent"
           summary: '{{ $value }} Portun audit events reached {{ $labels.agent }} from {{ $labels.emitter }} (calling itself {{ $labels.service_instance }}), which is not a pinned source: not trusted'
       - alert: PortunEventsForAnotherTenant
         expr: '_time:5m logger:="portun.audit" agent:~"^(${event_agents})$" emitter:~"^(${emitters})$" tenant_ref:* !tenant_ref:="${tenant_ref}" | stats by (agent, emitter) count() as events'
@@ -155,7 +156,7 @@ rules:
           summary: '{{ $value }} Portun audit events from {{ $labels.emitter }} carry a tenant_ref other than the integration''s (is tenant_ref set?)'
       - alert: PortunBreakGlassUsed
         expr: '_time:5m logger:="portun.audit" agent:~"^(${event_agents})$" emitter:~"^(${emitters})$" event_name:="portun.break_glass.used" | stats by (resource) count() as uses'
-        labels: {severity: warning}
+        labels: {severity: warning, category: security}
         annotations:
           summary: 'Break-glass access was used in Portun (resource {{ $labels.resource }})'
   - name: shadow_access
@@ -171,8 +172,9 @@ rules:
       # see is in the docs.
       - alert: SshLoginNotThroughPortunJump
         expr: '_time:5m unit:~"^sshd?(@.+)?[.]service$" _msg:~"^Accepted " agent:~"^(${guarded_agents})$" !(ssh_key_type:~"-CERT$" ssh_key_id:~"^portun-jump:v1:(?:[0-9a-f]{32}|masked):[0-9a-f-]{36}:[0-9a-f-]{36}$" ssh_ca_fp:="${tenant_ca}") | stats by (agent, ssh_user, ssh_from, ssh_method) count() as logins'
-        labels: {severity: critical}
+        labels: {severity: critical, category: security}
         annotations:
+          entities: "ip=ssh_from, user=ssh_user, host=agent"
           summary: 'SSH login to {{ $labels.agent }} as {{ $labels.ssh_user }} from {{ $labels.ssh_from }} ({{ $labels.ssh_method }}) did not come through Portun Jump'
 dashboard:
   title: Portun

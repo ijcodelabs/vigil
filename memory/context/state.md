@@ -2006,6 +2006,55 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
 
+## Entities and verdicts on security incidents (built 2026-12-11, branch security/entities-verdicts)
+
+- `internal/entities`: a rule names its entities in the annotation
+  `entities` (`ip=ssh_from, user=ssh_user, host=agent`); the field is a
+  label, else an annotation. Types ip, user, host, email, url, file, hash;
+  `Normalize` (IPs parsed, port and IPv4-mapping dropped, loopback left
+  out). `rules.Parse` refuses an unknown type. An annotation was chosen
+  over a rule field: the rule-file format stays Prometheus', and the value
+  travels with the alert to the incident without the rule manager knowing.
+- Filled in: the sshd rules and Portun's SshLoginNotThroughPortunJump (ip,
+  user, host), PortunEventsFromUnknownSource (host); detections get
+  `host=agent, ip=addr, file=path` with `addr`/`path` annotations of the
+  latest event (the alert is per rule and place, so the incident keeps
+  every value seen across 15 s passes; two events in one pass keep one).
+- Security incident = kind security (detection) or label
+  `category: security` (added to the sshd rules and Portun's break-glass,
+  unknown-source and not-through-Jump rules). A label rather than reusing
+  `source=security`, which means "runtime detection" to the evidence
+  bundle and the log ingest. Adding it re-keys those alerts' incidents once.
+- `internal/incidents`: table `incident_entities` (filled on every Sync,
+  pruned with incidents), `Related` (shared entity, other began within 7
+  days of this one's start..end; most shared first; at most 200 read, 50
+  returned), `WithEntity`. Verdict columns on `incidents` plus table
+  `incident_verdicts` (one row per incident, kept 400 days, so 90-day
+  rates outlive the 30-day incidents); `SetVerdict` (security only, open
+  or resolved, replaces, "verdict" event), `VerdictRates` (per alertname:
+  real / false_alarm / benign, rates, unjudged from kept incidents),
+  `NeedVerdict`.
+- Server (`entities.go`): `GET /api/v1/entities/{type}?value&days`
+  (incidents + per source a stats query and up to 50 lines: ssh by
+  `ssh_from`/`ssh_user`/agent under sshd's unit, proxy by `client` and
+  401/403/429 as refused, detections by `addr`/`path`/agent; email and
+  hash by phrase), `POST /api/v1/incidents/{id}/verdict`,
+  `GET /api/v1/rules/verdicts?days`; `GET /api/v1/incidents/{id}` adds
+  `entities` and `related`; the briefing adds `need_verdict` (7 days).
+- UI (`security.js`): hidden page `#/entity/<type>/<value>`; in the
+  incident dialog a Verdict panel and "Related by entity"; Home lists
+  closed security incidents waiting for a verdict; a sortable false-alarm
+  table (30/90 days) on Captures and at the top of Alerts → Rules, and
+  "n of m false alarms" per rule; Explore links entity fields.
+- Checked: unit tests (entities, linking window, verdicts and rates, API
+  against a fake log store); the entity queries against the VM's
+  VictoriaLogs with synthetic lines (`enttest="1"`) and its real sshd
+  lines, and a local server with two test log rules: incidents linked,
+  verdicts and rates as expected. Not checked in a browser.
+- Not built: entities from detections' user (only uid is known), a WAF of
+  its own (proxy refusals stand in), linking shown on Home's list itself,
+  rates as metrics.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes

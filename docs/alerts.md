@@ -806,6 +806,12 @@ is wrong, with a history:
 - **If the server cannot read its alerts,** nothing is resolved: no data
   is not the same as all clear.
 - Resolved incidents are kept for 30 days.
+- **Security incidents** (a runtime detection, or a rule with the label
+  `category: security`) are linked to others **about the same address,
+  user or host**, and ask for a **verdict** (real, false alarm, benign)
+  once closed; the verdicts give each rule a false-alarm rate. A rule
+  names what its alerts are about with the annotation `entities`. See
+  [Entities](security.md#entities) and [Verdicts](security.md#verdicts).
 
 ### Working an incident
 

@@ -86,6 +86,12 @@ large fleets. Expect rough edges, and please say what you find.
   for all of it and for changed system files, new root processes and shells
   in containers, and
   captures of what happened around a detection.
+- **Entities and verdicts on security incidents**: a rule names what its
+  alerts are about (an address, a user, a host, a file); incidents about
+  the same one are linked, and each has a page with its incidents, SSH
+  attempts, proxy refusals and runtime detections. A closed security
+  incident asks whether it was real, and each rule shows its false-alarm
+  rate.
 - **Working incidents**: declare one by hand, name who leads it, change its
   severity, post updates, a timeline with the changes made around it, and
   an "I'm on it" link in every alert message; a postmortem draft from the

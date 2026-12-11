@@ -4,6 +4,7 @@ import { Maintenance } from './maintenance.js';
 import { StatusPage } from './statuspage.js';
 import { Oncall } from './oncall.js';
 import { BacktestDialog } from './backtest.js';
+import { VerdictRates, useVerdictRates } from './security.js';
 
 const AM = '/alertmanager/api/v2';
 const fingerprint = labels => Object.entries(labels).sort().map(([k, v]) => k + '=' + v).join('\u0001');
@@ -70,6 +71,9 @@ function Rules({ admin }) {
   const [editing, setEditing] = useState(false);
   const [backtest, setBacktest] = useState(null); // { rule, interval }
   const groups = data ? data.data.groups : null;
+  // Verdicts on security incidents, by rule name, for the false-alarm rate.
+  const { data: verdicts } = useVerdictRates(30);
+  const verdictOf = name => verdicts?.rules.find(v => v.rule === name && v.judged > 0);
   const state = r => r.health === 'err' ? html`<${Badge} kind="bad">error<//>`
     : r.type === 'recording' ? html`<${Badge} kind="info">recording<//>`
     : r.state === 'firing' ? html`<${Badge} kind="bad">firing<//>`
@@ -82,6 +86,7 @@ function Rules({ admin }) {
       ${admin && html`<button class="primary" onClick=${() => setEditing(true)}>Edit rule file</button>`}
     </div>
     <${ErrorBox} error=${error} />
+    <${VerdictRates} />
     ${groups && groups.length === 0 && html`<div class="panel empty">No rules yet.${admin && ' Use “Edit rule file” to add some.'}</div>`}
     ${(groups || []).map(g => html`<div class="panel flush">
       <div style="padding: 10px 14px; border-bottom: 1px solid var(--border)"><strong>${g.name}</strong>
@@ -89,6 +94,8 @@ function Rules({ admin }) {
       <table><tbody>${g.rules.map(r => html`<tr>
         <td style="width: 110px">${state(r)}</td>
         <td><strong>${r.name}</strong>${r.duration > 0 && html`<span class="muted"> · for ${r.duration}s</span>`}
+          ${r.labels?.category === 'security' && html` <${Badge} kind="info">security<//>`}
+          ${verdictOf(r.name) && html` <span class="muted" title="Verdicts on its incidents in the last 30 days">· ${verdictOf(r.name).false_alarm} of ${verdictOf(r.name).judged} false alarms</span>`}
           <div class="mono muted" style="overflow-wrap: anywhere">${r.query}</div>
           ${r.lastError && html`<div class="error">${r.lastError}</div>`}</td>
         <td class="muted" style="white-space: nowrap; text-align: right">${r.health === 'unknown' ? '' : 'checked ' + ago(r.lastEvaluation)}

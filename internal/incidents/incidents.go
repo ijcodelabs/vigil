@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/ijcodelabs/vigil/internal/alerting"
+	"github.com/ijcodelabs/vigil/internal/entities"
 )
 
 // Kinds of incident.
@@ -57,6 +58,9 @@ type Signal struct {
 	Since          time.Time
 	Labels         map[string]string
 	Annotations    map[string]string
+	// Entities are what the alert is about, as its rule names them (the
+	// "entities" annotation): kept with the incident to link it to others.
+	Entities []entities.Entity
 }
 
 // FromAlert makes a signal of an active alert.
@@ -92,6 +96,7 @@ func FromAlert(a alerting.ActiveAlert) Signal {
 	case l["service"] != "":
 		sig.Resource = "service:" + l["service"]
 	}
+	sig.Entities = entities.FromAlert(l, a.Annotations)
 	sig.Title = a.Annotations["summary"]
 	if sig.Title == "" {
 		_, what, _ := strings.Cut(sig.Resource, ":")
@@ -139,7 +144,14 @@ type Incident struct {
 	Reopened    int               `json:"reopened"`
 	Labels      map[string]string `json:"labels"`
 	Annotations map[string]string `json:"annotations"`
-	Children    []Incident        `json:"children,omitempty"`
+	// The verdict once a person gave one (security incidents only): real,
+	// false_alarm or benign.
+	Verdict     string     `json:"verdict,omitempty"`
+	VerdictNote string     `json:"verdict_note,omitempty"`
+	VerdictBy   string     `json:"verdict_by,omitempty"`
+	VerdictAt   time.Time  `json:"verdict_at,omitzero"`
+	Security    bool       `json:"security"` // a runtime detection, or an alert of a rule marked category=security
+	Children    []Incident `json:"children,omitempty"`
 }
 
 // Event is one entry of the history. Ids only grow, so "seen up to" is one
@@ -149,7 +161,7 @@ type Event struct {
 	Incident int64     `json:"incident"`
 	Time     time.Time `json:"time"`
 	// opened, resolved, reopened, acknowledged, silenced, unsilenced,
-	// declared, note, owner, severity
+	// declared, note, owner, severity, verdict
 	Type   string `json:"type"`
 	Detail string `json:"detail,omitempty"`
 }
@@ -176,12 +188,25 @@ func New(db *sql.DB) (*Tracker, error) {
 		`CREATE INDEX IF NOT EXISTS incidents_key ON incidents (key, resolved_at)`,
 		`ALTER TABLE incidents ADD COLUMN parent_resource TEXT NOT NULL DEFAULT ''`, // added later
 		`CREATE INDEX IF NOT EXISTS incidents_state ON incidents (state, last_seen)`,
-		`ALTER TABLE incidents ADD COLUMN owner TEXT NOT NULL DEFAULT ''`, // added later
+		`ALTER TABLE incidents ADD COLUMN owner TEXT NOT NULL DEFAULT ''`,   // added later
+		`ALTER TABLE incidents ADD COLUMN verdict TEXT NOT NULL DEFAULT ''`, // added later, with the three below
+		`ALTER TABLE incidents ADD COLUMN verdict_note TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE incidents ADD COLUMN verdict_by TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE incidents ADD COLUMN verdict_at INTEGER NOT NULL DEFAULT 0`,
 		`CREATE TABLE IF NOT EXISTS incident_events (id INTEGER PRIMARY KEY AUTOINCREMENT, incident INTEGER NOT NULL,
 			time INTEGER NOT NULL, type TEXT NOT NULL, detail TEXT NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS incident_events_incident ON incident_events (incident)`,
 		// How far each person has looked at the history.
 		`CREATE TABLE IF NOT EXISTS briefing_seen (user TEXT PRIMARY KEY, event_id INTEGER NOT NULL, at INTEGER NOT NULL)`,
+		// What each incident is about (entities.go); pruned with it.
+		`CREATE TABLE IF NOT EXISTS incident_entities (incident INTEGER NOT NULL, type TEXT NOT NULL, value TEXT NOT NULL,
+			first_seen INTEGER NOT NULL, PRIMARY KEY (incident, type, value))`,
+		`CREATE INDEX IF NOT EXISTS incident_entities_value ON incident_entities (type, value)`,
+		// Verdicts outlive the incidents (kept 30 days) so a rule's
+		// false-alarm rate can be counted over longer (verdicts.go).
+		`CREATE TABLE IF NOT EXISTS incident_verdicts (incident INTEGER PRIMARY KEY, rule TEXT NOT NULL, kind TEXT NOT NULL,
+			fired_at INTEGER NOT NULL, verdict TEXT NOT NULL, note TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL)`,
+		`CREATE INDEX IF NOT EXISTS incident_verdicts_fired ON incident_verdicts (fired_at)`,
 	} {
 		if _, err := db.Exec(ddl); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err
@@ -191,7 +216,7 @@ func New(db *sql.DB) (*Tracker, error) {
 }
 
 const columns = `id, key, kind, resource, parent_resource, agent, title, severity, state, silenced, parent, first_seen, last_seen,
-	resolved_at, ack_by, ack_at, ack_comment, reopened, labels, annotations, owner`
+	resolved_at, ack_by, ack_at, ack_comment, reopened, labels, annotations, owner, verdict, verdict_note, verdict_by, verdict_at`
 
 type scanner interface{ Scan(...any) error }
 
@@ -200,18 +225,21 @@ func scan(row scanner) (Incident, error) {
 		in                           Incident
 		silenced                     int
 		first, last, resolved, ackAt int64
+		verdictAt                    int64
 		labels, annotations          string
 	)
 	err := row.Scan(&in.ID, &in.Key, &in.Kind, &in.Resource, &in.ParentRes, &in.Agent, &in.Title, &in.Severity, &in.State, &silenced,
-		&in.Parent, &first, &last, &resolved, &in.AckBy, &ackAt, &in.AckComment, &in.Reopened, &labels, &annotations, &in.Owner)
+		&in.Parent, &first, &last, &resolved, &in.AckBy, &ackAt, &in.AckComment, &in.Reopened, &labels, &annotations, &in.Owner,
+		&in.Verdict, &in.VerdictNote, &in.VerdictBy, &verdictAt)
 	if err != nil {
 		return in, err
 	}
 	in.Silenced = silenced != 0
 	in.FirstSeen, in.LastSeen = unix(first), unix(last)
-	in.ResolvedAt, in.AckAt = unix(resolved), unix(ackAt)
+	in.ResolvedAt, in.AckAt, in.VerdictAt = unix(resolved), unix(ackAt), unix(verdictAt)
 	json.Unmarshal([]byte(labels), &in.Labels)
 	json.Unmarshal([]byte(annotations), &in.Annotations)
+	in.Security = IsSecurity(in.Kind, in.Labels)
 	return in, nil
 }
 
@@ -286,6 +314,11 @@ func (t *Tracker) Sync(ctx context.Context, signals []Signal, now time.Time, res
 				now.Unix(), boolInt(sig.Silenced), sig.Title, sig.Severity, jsonText(sig.Annotations), in.ID); err != nil {
 				return err
 			}
+			// A detection's address or path can change from one pass to
+			// the next while the alert stays the same: keep them all.
+			if err := addEntities(tx, in.ID, sig.Entities, now); err != nil {
+				return err
+			}
 			continue
 		}
 		// Back soon after it was resolved: the same incident again.
@@ -302,6 +335,9 @@ func (t *Tracker) Sync(ctx context.Context, signals []Signal, now time.Time, res
 			if err := addEvent(tx, id, now, "reopened", ""); err != nil {
 				return err
 			}
+			if err := addEntities(tx, id, sig.Entities, now); err != nil {
+				return err
+			}
 		case errors.Is(err, sql.ErrNoRows):
 			first := sig.Since
 			if first.IsZero() || first.After(now) {
@@ -316,6 +352,9 @@ func (t *Tracker) Sync(ctx context.Context, signals []Signal, now time.Time, res
 			}
 			id, _ = res.LastInsertId()
 			if err := addEvent(tx, id, now, "opened", ""); err != nil {
+				return err
+			}
+			if err := addEntities(tx, id, sig.Entities, now); err != nil {
 				return err
 			}
 		default:
@@ -605,6 +644,10 @@ func (t *Tracker) MarkSeen(ctx context.Context, user string, eventID int64, now 
 func (t *Tracker) Prune(ctx context.Context, before time.Time) error {
 	_, err := t.db.ExecContext(ctx, `DELETE FROM incident_events WHERE incident IN
 		(SELECT id FROM incidents WHERE state = ? AND resolved_at < ?)`, StateResolved, before.Unix())
+	if err == nil {
+		_, err = t.db.ExecContext(ctx, `DELETE FROM incident_entities WHERE incident IN
+			(SELECT id FROM incidents WHERE state = ? AND resolved_at < ?)`, StateResolved, before.Unix())
+	}
 	if err == nil {
 		_, err = t.db.ExecContext(ctx, `DELETE FROM incidents WHERE state = ? AND resolved_at < ?`, StateResolved, before.Unix())
 	}

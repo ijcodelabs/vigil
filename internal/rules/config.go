@@ -11,6 +11,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/ijcodelabs/vigil/internal/entities"
 	"github.com/prometheus/common/model"
 	"gopkg.in/yaml.v3"
 )
@@ -145,6 +146,9 @@ func Parse(text string) (*File, error) {
 					return nil, fmt.Errorf("%s: for, keep_firing_for and annotations only apply to alerts", where)
 				}
 				continue
+			}
+			if _, err := entities.ParseSpec(r.Annotations[entities.Annotation]); err != nil {
+				return nil, fmt.Errorf("%s: %w", where, err)
 			}
 			for _, m := range []map[string]string{r.Labels, r.Annotations} {
 				for k, v := range m {
