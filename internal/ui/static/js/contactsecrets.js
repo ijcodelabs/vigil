@@ -81,7 +81,7 @@ function SecretDialog({ f, data, onClose, onSaved }) {
       <div class="field" style="flex: 1"><label>Field</label><input required value=${field} onInput=${e => setField(e.target.value)} spellcheck="false" /></div></div>
     <p class="muted" style="font-size: 12px">${action === 'choose' ? 'The secret must be there and readable, or nothing is saved.'
       : 'Written to the store (other fields of that secret are kept); the login vigil uses for the store needs write access there.'}
-      ${!f.ref ? ' The configuration then names the secret instead of holding the value, and the value is taken out of its saved versions too.' : ''}
+      ${!f.ref ? ' The configuration then names the secret instead of holding the value, and the value is taken out of its saved versions too.' : ''}${' '}
       The configuration is saved as a new version and applied at once.</p>
     <${ErrorBox} error=${error} />
     <div class="field"><label>Your password <span class="muted">(or the admin token, if you signed in with it)</span></label>
