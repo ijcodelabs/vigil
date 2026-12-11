@@ -143,6 +143,87 @@ host_load1{agent=~"$agent"}
 agent:~"$agent" level:error
 ```
 
+## Email this regularly (admins)
+
+**Email…** at the top of a dashboard sends it by email every day, every week
+on a weekday, or on the 1st of every month, at an hour in a time zone you
+choose. It needs the relay on the [Email](email.md) page. A report has:
+
+- **Covers**: the last 1 hour to 30 days before it is sent.
+- **Variables**: a value for each of the dashboard's variables, or empty for
+  All. They start as the values chosen on the dashboard.
+- **To**: up to 20 addresses. They need no vigil account.
+- **Subject**: empty is the dashboard's title.
+
+The mail is HTML with a plain-text version, made by the server; mail
+programs need no script or pictures for it. Each panel is listed with its
+numbers:
+
+- **Lines over time**: the ten series with the highest mean, each with its
+  last value, lowest, mean and highest over the range, and its shape as a
+  row of bars (`▁▃▆█`). vigil does not draw chart pictures for mail, and
+  mail programs do not show SVG, so there are no charts.
+- **Single number** in its colour, **tables** as tables (up to 200 rows),
+  **log lines** (up to 50, newest first).
+- **Maps** are left out: in vigil only admins see them.
+- **Open in vigil** goes to the dashboard with the same range and values.
+
+**Send now** sends it at once to test it; the schedule stays as it is.
+**Preview** shows the mail as it would be sent now. **Pause** stops it
+without removing it.
+
+Due times are in the schedule's time zone, so 08:00 stays 08:00 across
+daylight saving time. An hour the clock skips (02:30 on the night it goes
+forward) is sent an hour later that day; an hour that happens twice is sent
+once. A server that was down when reports were due sends the latest one
+once when it is back, not one for each missed time. A mail the relay
+refuses is tried again after 10 minutes, three times in all; the error is
+shown in the list.
+
+All scheduled reports are listed on the **Email** page.
+
+## Share links (admins)
+
+**Share…** makes a link that shows this one dashboard, read-only, to
+someone without an account: `https://vigil.example.com/share/vsh_…`.
+
+- **Shows**: the last 1 hour to 30 days up to each visit (the page loads
+  again every minute), or the fixed range the dashboard shows now.
+- **Variables** are fixed in the link: the values chosen on the dashboard
+  when the link is made, All where none is chosen.
+- **Works for** 1, 7, 30 or 90 days. There are no links without an end.
+- The link is shown once. vigil keeps only its SHA-256, so a lost link
+  cannot be shown again: make another.
+
+The links of a dashboard are listed under Share…, all of them on the
+**Email** page, with when each was last opened and how often. **Remove**
+ends a link at once. An expired or removed link, a deleted dashboard and
+a mistyped link all answer the same "not found".
+
+### What a share link exposes
+
+Whoever has the link sees what the dashboard's panels show, as the
+dashboard is now (an admin's later change to a panel changes the shared
+page too): the panel titles, the values, the series names with their labels
+(host names, containers, addresses, whatever the queries return), and the
+log lines of log panels. Treat a link like the data on the page: send it to
+the people it is for, choose the shortest time that works, and remove it
+when it is no longer needed. A page can be passed on, and it can be opened
+by anyone who gets hold of it until it ends.
+
+It exposes nothing else:
+
+- The page is drawn on the server, with no script. The visitor's browser
+  never asks vigil's API: the server runs that dashboard's stored panel
+  queries itself, with the link's variable values and range. Query strings
+  added to the address are ignored. The link is not a token for `/api/v1`.
+- Maps are left out, as for viewers.
+- Each link is limited to 30 views a minute, and its page is worked out at
+  most every 30 seconds, so a link that spreads does not load the stores.
+- The page sets `Content-Security-Policy: default-src 'none'`, sends no
+  referrer (the link does not leak to sites linked from elsewhere), asks
+  not to be indexed and not to be kept in caches.
+
 ## Copying a dashboard
 
 **Title, variables, JSON → Edit as JSON** shows the dashboard as text. Paste
@@ -158,6 +239,7 @@ curl -X PUT -H "Authorization: Bearer $VIGIL_ADMIN_TOKEN" --data-binary @hosts.j
 - Panels are placed by width, height and order; there is no dragging or
   resizing with the mouse.
 - Variables hold one value or "All".
+- Emailed reports have no charts, only numbers and text sparklines.
 - Grafana dashboards cannot be imported; the format is vigil's own.
 - A chart of counted log lines shows a gap, not zero, where nothing matched.
 

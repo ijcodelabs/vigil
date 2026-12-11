@@ -240,6 +240,14 @@ PDF" in the print dialog) for people without a vigil account.
 - vigil says what it measured. Service credits and contract terms are not
   part of it.
 
+**Email regularly…** (admins) sends the report by email: last month's on
+the 1st of every month, say, or this month so far every Monday. The mail
+has the table above (objective, achieved, met, budget used, bad events,
+worst day, incidents, coverage) and a link to the report in vigil; the
+recipients need no account. Schedules are listed on the **Email** page; see
+[Dashboards → Email this regularly](dashboards.md#email-this-regularly-admins)
+for how due times, Send now and missed times work.
+
 Scripts fetch the same with any token, a read-only `vgr_` one included:
 
 ```bash

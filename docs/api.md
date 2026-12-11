@@ -345,6 +345,15 @@ Names that may hold a certificate from the server's authority (APM,
 | `PUT /api/v1/email` | `{"settings": {"host", "port", "security": "starttls\|tls\|none", "username", "from", "hello"}, "password_action": "keep\|write\|choose\|none", "value": "…", "ref": {"path", "field"}, "password": "…"}`: `write` puts `value` into the secret store at `ref` (default `smtp` / `password`), `choose` uses a secret already there; `password` is yours (or the admin token) |
 | `POST /api/v1/email/remove` | `{"password": "…"}`; the password stays in the store |
 | `POST /api/v1/email/test` | `{"to": "you@example.com"}`: send a test message; answers `{"ok": true}` or `{"ok": false, "error": "…"}` |
+| `GET /api/v1/reports[?dashboard=id]` | scheduled reports, with `next` (the next due time), `last_sent` and `last_error`; admin only, like all of `/api/v1/reports` |
+| `POST /api/v1/reports` | `{"kind": "dashboard", "dashboard": "hosts", "last": 86400, "variables": {"agent": "web-01"}, "every": "daily\|weekly\|monthly", "weekday": 1, "hour": 8, "zone": "Europe/Berlin", "to": ["ops@example.com"], "subject": "…"}`, or `"kind": "slo"` with `"period": "last_month\|this_month\|last_quarter"`. `last` is 3600, 10800, 21600, 43200, 86400, 172800, 604800 or 2592000; `weekday` 0 (Sunday) to 6; monthly is on the 1st; up to 20 recipients. Answers `{"id"}` |
+| `PUT` `DELETE /api/v1/reports/{id}` | change (the same body, plus `"paused": true` to pause) or remove; a change counts due times from now |
+| `POST /api/v1/reports/{id}/send` | send it now; `{"ok": true}` or `{"ok": false, "error": "…"}`. Due times stay as they are |
+| `GET /api/v1/reports/{id}/preview[?format=text]` | the mail's HTML (or plain text) as it would be sent now |
+| `GET /api/v1/shares[?dashboard=id]` | share links (never their tokens), with `expires`, `expired`, `last_used` and `uses`; admin only, like all of `/api/v1/shares` |
+| `POST /api/v1/shares` | `{"dashboard": "hosts", "last": 86400, "variables": {"agent": "web-01"}, "expires_days": 7, "note": "for the shop team"}`, or `"from"`/`"to"` (RFC 3339, at most 90 days apart) instead of `last`; `expires_days` is 1, 7, 30 or 90. Answers `{"id", "token", "path", "url"}`: the token is shown this once |
+| `DELETE /api/v1/shares/{id}` | remove a link; it answers 404 from then on |
+| `GET /share/{token}` | the shared dashboard as a page, without signing in; 404 for a link that is expired, removed or not one, 429 past 30 views a minute |
 
 ## What agents send
 

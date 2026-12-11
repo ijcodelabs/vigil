@@ -65,6 +65,10 @@ large fleets. Expect rough edges, and please say what you find.
   the model writes a dashboard, vigil runs its queries before drawing it,
   you change it in words, and Save keeps it as an ordinary dashboard.
   [Home](docs/home.md#views-from-a-prompt)
+- **Reports by email and share links**: a dashboard or the SLA report
+  mailed daily, weekly or monthly to people without an account, and a
+  read-only link to one dashboard that ends by itself.
+  [Dashboards](docs/dashboards.md#email-this-regularly-admins)
 
 ### Collecting
 
