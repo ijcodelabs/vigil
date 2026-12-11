@@ -66,7 +66,7 @@ export function VerdictPanel({ inc, admin, onChange }) {
     <div class="row" style="gap: 8px; align-items: baseline">
       <strong>Verdict</strong>
       ${inc.verdict ? html`<${Badge} kind=${kind}>${word}<//><span class="muted">by ${inc.verdict_by}, ${ago(inc.verdict_at)}${inc.verdict_note ? ': ' + inc.verdict_note : ''}</span>`
-        : html`<span class="muted">${closed ? 'This security incident is closed. Was it real?' : 'Give one now or when it is closed.'}
+        : html`<span class="muted">${closed ? 'This security incident is closed. Was it real?' : 'Give one now or when it is closed.'}${' '}
           Verdicts count towards the rule's false-alarm rate.</span>`}
     </div>
     ${admin && html`<div class="row" style="margin-top: 8px">
@@ -160,7 +160,7 @@ export function Entity({ route, admin }) {
           <td>${i.verdict && html`<${Badge} kind=${VERDICT[i.verdict][0]}>${VERDICT[i.verdict][1]}<//>`}</td>
           <td class="muted" style="text-align: right; white-space: nowrap" title=${new Date(i.first_seen).toLocaleString()}>${ago(i.first_seen)}</td></tr>`)}</tbody></table>`}</div>
       ${data.sources.map(s => html`<div class="row" style="margin: 0 0 6px"><h3 style="margin: 0">${s.title}</h3>
-          <span class="muted">${s.counts.lines || 0} lines</span><span class="spacer"></span>
+          <span class="muted">${s.counts.lines || 0} line${s.counts.lines === 1 ? '' : 's'}</span><span class="spacer"></span>
           <a href=${explore(s.query, days)}>Open in Explore</a></div>
         <div class="panel flush" style="margin-bottom: 14px">
           ${s.error ? html`<div class="error">${s.error}</div>` : s.lines.length === 0 ? html`<div class="empty">Nothing in the last ${days === 1 ? 'day' : days + ' days'}.</div>`
