@@ -405,7 +405,7 @@ function ServiceView({ name, params, admin }) {
         about <strong>${usd(data.aiCost.reduce((a, r) => a + r.usd, 0))}</strong>
         (${data.aiCost.map((r, i) => html`${i > 0 && ', '}${r.model} ${usd(r.usd)}`)}), at the prices in <code>costs.tokens</code>.</p>`}
       ${data.apdex?.score != null && html`<p>Apdex <${Apdex} a=${data.apdex} label=${true} />
-        <span class="muted"> · T = ${fmtUnit(data.apdex.t_ms / 1000, 'seconds')}${data.apdex.default_t ? ' (the default; set it with the owner fields)' : ''},
+        <span class="muted"> · T = ${fmtUnit(data.apdex.t_ms / 1000, 'seconds')}${data.apdex.default_t ? ' (the default; set it with the owner fields)' : ''},${' '}
         ${n0(data.apdex.satisfied)} satisfied, ${n0(data.apdex.tolerating)} tolerating, ${n0(data.apdex.frustrated)} frustrated (slower than 4T or failed)</span></p>`}
       <h2 class="section">Operations</h2>
       <div class="panel flush"><table>
