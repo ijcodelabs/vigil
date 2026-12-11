@@ -2007,7 +2007,7 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
 
-## Single sign-on (built 2026-12-11, branch auth/oidc)
+## Single sign-on (built 2026-12-11)
 
 - `internal/oidc`: a generic OpenID Connect client (discovery cached an
   hour, keys refetched for an unknown key id at most once a minute, code
@@ -2028,7 +2028,7 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
   tokens for the API/CLI, roles granted for a time.
 - Tested against the fake provider only; no real provider registration
   yet (the trial's provider has no client and no groups for vigil).
-## Alert batch: conditions and calibration (built 2026-12-11, branch alerts/batch)
+## Alert batch: conditions and calibration (built 2026-12-11)
 
 - Explore's alert form (`saved.js`, `metricExpr`) has a kind of
   condition: the value, against last week (`Q > k * (Q offset 1w)`,
@@ -2048,7 +2048,7 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Not built: whether a firing was acknowledged or silenced (incidents
   have that), and suggestions with numbers (e.g. "a `for` of 10m would
   have kept 8 of 12 quiet"), which a backtest per rule could give.
-## Live tail keeps going (built 2026-12-11, branch logs/tail-keepalive)
+## Live tail keeps going (built 2026-12-11)
 
 - Cause: asked for gzip (browsers always ask, and the reverse proxy passed
   it on), VictoriaLogs' tail sends nothing, not even headers, until a line
@@ -2065,7 +2065,7 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked in the Lima VM: a quiet tail stays open with keep-alives; across
   a vigil-server restart, lines from before, during and after all showed,
   once each.
-## Apdex and endpoint impact (built 2026-12-11, branch svc/apdex)
+## Apdex and endpoint impact (built 2026-12-11)
 
 - `GET /api/v1/apdex` (`internal/server/apdex.go`): Apdex per service over
   `start`..`end`, or with `?service=` that service and each of its request
@@ -2088,7 +2088,7 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
   same queries with the prefix put in): numbers as worked out by hand.
 - Not built: T per operation, Apdex over time (a chart), Apdex in SLOs or
   alert rules.
-## Unusual Claude Code sessions (built 2026-12-11, branch ai/outliers)
+## Unusual Claude Code sessions (built 2026-12-11)
 
 - `internal/server/sessionoutliers.go`: per session over 30 days of
   Claude Code events (LogsQL stats over `api_request`, plus counts of
@@ -2116,7 +2116,7 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Not built: comparing within a person or project only (all sessions are
   one population), a session's cost so far beyond 24 hours (the live read
   covers a day), anything for tools other than Claude Code.
-## Status page email subscriptions (built 2026-12-11, branch status/subscriptions)
+## Status page email subscriptions (built 2026-12-11)
 
 - `internal/server/statussubs.go`. Form at the bottom of `/status` (email,
   optional components), offered only when the page is public, the Email
@@ -2150,7 +2150,7 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Not built: a per-subscriber language or digest choice, changing one's
   components without subscribing again (subscribing again replaces them),
   bounce handling, mails for maintenance windows.
-## Alert contacts' secrets from the secret store (built 2026-12-11, branch alerts/contact-secrets)
+## Alert contacts' secrets from the secret store (built 2026-12-11)
 
 Steps 3-5 of "Contacts: secrets from the store, tests, history" in
 direction.md, in one change.
@@ -2198,7 +2198,7 @@ direction.md, in one change.
 - Not built: a form for common contacts (step 6), keeping values across a
   restart while the store is down (by design), an audit log entry beyond
   the server log, backups made before a move keep the value.
-## Error tracking (built 2026-12-11, branch errors/tracking)
+## Error tracking (built 2026-12-11)
 
 Item 4 of gaps.md's second comparison.
 
@@ -2259,7 +2259,7 @@ Item 4 of gaps.md's second comparison.
 - Not built: source maps, merging issues by hand, comments, per-agent
   counts, reading errors from ingest instead of the store, issues on
   Home or in incidents, trace exceptions checked for real.
-## OTLP JSON in and out, which fields exist (built 2026-12-11, branch otlp/json-attributes)
+## OTLP JSON in and out, which fields exist (built 2026-12-11)
 
 - `internal/otlpjson`: the OTLP/JSON encoding of the three export
   requests on top of protojson (`UseEnumNumbers`, then the ids rewritten
@@ -2304,7 +2304,7 @@ Item 4 of gaps.md's second comparison.
   exported files opened again. Not checked: anything with a trace store
   (export of a real trace, span attributes), and the interface in a
   browser.
-## Reports by email and share links (built 2026-12-11, branch reports/email-share)
+## Reports by email and share links (built 2026-12-11)
 
 - `internal/mail`: a message may carry `HTML`; it is then
   multipart/alternative (text, then HTML), both quoted-printable so long
@@ -2350,7 +2350,7 @@ Item 4 of gaps.md's second comparison.
   themselves; a per-link choice of variable values for the visitor;
   monthly on a day other than the 1st; share links to the SLA report.
   `created_by` is "admin-token" when made with the admin token.
-## Release comparison (built 2026-12-11, branch svc/release-compare)
+## Release comparison (built 2026-12-11)
 
 - Agent (`internal/otlp/traces.go`): `traces_spans_total` and
   `traces_span_duration_seconds_*` carry `service_version` from the
@@ -2383,7 +2383,7 @@ Item 4 of gaps.md's second comparison.
   guessed deploys), per-version charts over time, versions in the
   Services list, comparison of dependencies (`traces_service_calls_total`)
   by version.
-## Composite and anomaly rules (built 2026-12-11, branch alerts/composite-anomaly)
+## Composite and anomaly rules (built 2026-12-11)
 
 - Anomaly: `anomaly: {expr, weeks, sensitivity, direction, min_spread,
   min_value}` on an alert in a metrics group. `rules.Parse` turns it into
@@ -2423,7 +2423,7 @@ Item 4 of gaps.md's second comparison.
   a local server against the same data with the expected results.
 - Not built: composite backtest; a choice of mean/stddev; weeks in the
   form; per-hour smoothing across neighbouring hours.
-## Entities and verdicts on security incidents (built 2026-12-11, branch security/entities-verdicts)
+## Entities and verdicts on security incidents (built 2026-12-11)
 
 - `internal/entities`: a rule names its entities in the annotation
   `entities` (`ip=ssh_from, user=ssh_user, host=agent`); the field is a
@@ -2475,7 +2475,7 @@ Item 4 of gaps.md's second comparison.
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Status page email
-  subscriptions built 2026-12-11 (branch status/subscriptions). On-call steps 1-3
+  subscriptions built 2026-12-11. On-call steps 1-3
   (schedules, paging, escalation) merged 2026-12-01; calls/SMS later (an
   own PBX/WebRTC idea in gaps.md).
 - Foundations, build order in `direction.md`: step 1 on paper (data
@@ -2484,6 +2484,10 @@ Item 4 of gaps.md's second comparison.
   envelope, spools) waits for step 1.
 - Open from the original plan: AI investigator and MCP server (Claude API
   or local models?), and the watched eBPF window on the trial host.
+- The 2026-12-11 batch (single sign-on to entities and verdicts above)
+  went in as one change; each part was checked in a browser against one
+  merged server. Not yet run on the trial: failed-span exceptions and trace
+  export need a trace store; release comparison needs agents of this build.
 
 ## Never run for real
 
