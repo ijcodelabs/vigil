@@ -131,6 +131,31 @@ func TestGetRenewAndLastGood(t *testing.T) {
 	}
 }
 
+// Read goes past the cache and fails with the store, while Get, which has
+// a value, keeps giving it.
+func TestReadIsFresh(t *testing.T) {
+	f, o, _ := newFake(t)
+	ctx := context.Background()
+	ref := Ref{Path: "anthropic", Field: "api_key"}
+	if v, err := o.Read(ctx, ref); err != nil || v != "sk-ant-not-real-0000-abcd" {
+		t.Fatalf("read: %q %v", v, err)
+	}
+	f.secrets["anthropic"]["api_key"] = "sk-ant-not-real-1111-efgh"
+	if v, _ := o.Get(ctx, ref); v != "sk-ant-not-real-0000-abcd" {
+		t.Errorf("get within MaxAge should be cached: %q", v)
+	}
+	if v, err := o.Read(ctx, ref); err != nil || v != "sk-ant-not-real-1111-efgh" {
+		t.Errorf("read after a change: %q %v", v, err)
+	}
+	f.down = true
+	if _, err := o.Read(ctx, ref); err == nil {
+		t.Error("read while the store is down gave no error")
+	}
+	if v, err := o.Get(ctx, ref); err != nil || v != "sk-ant-not-real-1111-efgh" {
+		t.Errorf("get while down: %q %v", v, err)
+	}
+}
+
 func TestTestAndList(t *testing.T) {
 	_, o, _ := newFake(t)
 	ctx := context.Background()

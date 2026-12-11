@@ -72,9 +72,10 @@ type Server struct {
 	metrics  *url.URL
 	history  *url.URL // nil: no long-term store (history.go)
 	logs     *url.URL
-	traces   *url.URL // nil: no trace store
-	vault    vault    // the secret store set up in the interface (secrets.go)
-	sso      ssoState // single sign-on (sso.go)
+	sso      ssoState       // single sign-on (sso.go)
+	traces   *url.URL       // nil: no trace store
+	vault    vault          // the secret store set up in the interface (secrets.go)
+	cs       contactSecrets // the contacts' secrets read from the store (contactsecrets.go)
 	am       *alerting.Alertmanager
 	maintMu  sync.Mutex // one syncMaintenance at a time
 	ignoreMu sync.Mutex // one syncIgnores at a time
@@ -117,15 +118,20 @@ type Server struct {
 	comingState   atomic.Pointer[comingState] // forecasts.go
 	spendState    atomic.Pointer[Spend]
 	// ai explains incidents (explain.go); nil when no provider is set up.
-	ai      ai.Provider
-	views   viewState   // views.go: turns in flight
-	markers markerCache // markers.go
+	ai ai.Provider
 
 	// Status page subscriptions (statussubs.go): the subscribe limits, a
 	// kick to send the outbox now, and since when news has been waiting.
 	subLimits     windowCounter
 	statusKick    chan struct{}
 	statusPending time.Time
+	views         viewState      // views.go: turns in flight
+	markers       markerCache    // markers.go
+	errScan       errorScanState // errors.go
+	// reportMu keeps the report loop's passes apart (reports.go); shares
+	// limits and caches the share link pages (shares.go).
+	reportMu sync.Mutex
+	shares   shareState
 }
 
 func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
@@ -195,6 +201,10 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	}
 	if err == nil {
 		err = initEscalation(st.db)
+	}
+	if err == nil {
+		err = initErrors(st.db)
+		err = initReports(st.db)
 	}
 	if err != nil {
 		st.Close()
@@ -273,6 +283,7 @@ func (s *Server) Handler() http.Handler {
 	s.authRoutes(mux)
 	s.fleetRoutes(mux)
 	s.briefingRoutes(mux)
+	s.entityRoutes(mux)
 	s.explainRoutes(mux)
 	s.viewRoutes(mux)
 	s.logLineRoutes(mux)
@@ -330,6 +341,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /select/logsql/{op}", logQuery)
 	mux.HandleFunc("POST /api/v1/logs", s.ingest(s.bounded(s.handleLogs)))
 	s.traceRoutes(mux)
+	s.otlpJSONRoutes(mux)
 	s.alertingRoutes(mux)
 	s.securityRoutes(mux)
 	s.enrollRoutes(mux)
@@ -344,7 +356,9 @@ func (s *Server) Handler() http.Handler {
 	s.agentSessionRoutes(mux)
 	s.sessionOutlierRoutes(mux)
 	s.contactRoutes(mux)
+	s.contactSecretRoutes(mux)
 	s.verifyRoutes(mux)
+	s.releaseRoutes(mux)
 	s.spanCostRoutes(mux)
 	s.markerRoutes(mux)
 	s.identityRoutes(mux)
@@ -359,6 +373,9 @@ func (s *Server) Handler() http.Handler {
 	s.serviceInfoRoutes(mux)
 	s.apdexRoutes(mux)
 	s.ignoreRoutes(mux)
+	s.errorRoutes(mux)
+	s.reportRoutes(mux)
+	s.shareRoutes(mux)
 	mux.Handle("GET /docs/", ui.DocsHandler())
 	mux.Handle("/", ui.Handler())
 	return s.hardened(traced(mux))
@@ -500,6 +517,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.vaultLoop(ctx)
 	go s.deliveryLoop(ctx)
 	go s.checkinLoop(ctx)
+	go s.errorLoop(ctx)
 	go s.maintenanceLoop(ctx)
 	go s.statusLoop(ctx)
 	go s.statusMailLoop(ctx)
@@ -507,6 +525,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.checkLoop(ctx)
 	go s.liveSessionLoop(ctx)
 	go s.sessionCostLoop(ctx)
+	go s.reportLoop(ctx)
 	go func() { // rollouts move on by themselves
 		t := time.NewTicker(10 * time.Second)
 		defer t.Stop()

@@ -189,3 +189,22 @@ new `host_cpu_temperature_celsius`) are used across systems so one
 dashboard and one rule serve Linux hosts and Windows PCs alike. A
 dashboard for that program comes as an integration, not a starter, so
 servers without such PCs do not get it.
+
+**A contact's secret is named next to its field and put into an
+in-memory copy, never into a file (2026-12-11).** Alertmanager's `*_file`
+fields would have needed the value on disk (a tmpfs file is still a file
+other processes and backups can see) and a file per secret to keep in
+step. The embedded Alertmanager takes the configuration as text, so the
+server puts the values into a copy before `Apply`; the saved text, its
+history and the status API (which masks secret fields) hold only
+`<field>_secret: path#field`. The reference sits in the YAML rather than
+in a table of named uses so the text alone says where each value comes
+from, and it is kept in git and in the history like the rest. Which fields
+may be referenced comes from Alertmanager's own types by reflection, not a
+list, so new receivers work and non-secret fields of the same name (a
+Telegram `api_url`) are not mistaken for secrets. After a restart with the
+store down, an integration without a value is left out rather than
+holding the whole configuration back: the other contacts, and the
+SecretStoreDown alert, still go out. A value that moves out of the text is
+also scrubbed from the config's history, since a move that left it there
+would only look safe.
