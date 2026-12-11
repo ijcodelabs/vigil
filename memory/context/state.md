@@ -2006,6 +2006,27 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
 
+## Alert batch: conditions and calibration (built 2026-12-11, branch alerts/batch)
+
+- Explore's alert form (`saved.js`, `metricExpr`) has a kind of
+  condition: the value, against last week (`Q > k * (Q offset 1w)`,
+  `<`, or `abs(...)` for either way), no data (`absent_over_time`, a
+  subquery `[w:]` for anything but a bare selector) and a series that
+  stops (`present_over_time(Q[6h]) unless present_over_time(Q[w])`).
+  MetricsQL takes `offset` and subqueries after any expression. Log rules
+  got "fewer than": `stats count()` returns a row with 0 when nothing
+  matches, so "fewer than 1" fires on silence. All checked against
+  VictoriaMetrics and VictoriaLogs in the Lima VM.
+- Calibration (`calibration.go`, `calibration.js`, Alerts → Calibration):
+  one range query of `ALERTS` (step 1m up to 7d, coarser for 30d, at
+  most 20,000 series), per alert a timeline of pending/firing, then per
+  rule firings, flaps (< 5m, only counted at a 1m step, verdict only for
+  metric rules), blips, share, median, last firing, and verdicts. Rules
+  come from the manager, so built-in ones are included.
+- Not built: whether a firing was acknowledged or silenced (incidents
+  have that), and suggestions with numbers (e.g. "a `for` of 10m would
+  have kept 8 of 12 quiet"), which a backtest per rule could give.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes

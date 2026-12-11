@@ -83,6 +83,37 @@ Good to know:
 - An expression that returns more than 2,000 series over the range is
   refused; narrow it.
 
+### Calibration: which rules need a look?
+
+**Alerts → Calibration** shows how every alert rule really behaved over the
+last day, 7 days or 30 days, read from the `ALERTS` series the rules write
+at each evaluation. Silences and maintenance windows hide nothing here.
+The rules that need a look come first:
+
+| Verdict | Means | What to do |
+|---|---|---|
+| failing | it cannot be evaluated now | fix the expression or the store |
+| always firing | firing more than half of the time | raise the threshold, or fix what it points at |
+| noisy | more than three firings a day | a longer `for`, a higher threshold, or a quieter contact |
+| flapping | most firings over within five minutes | a longer `for` or `keep_firing_for` |
+| never fired | not in this range, or not since it was added | backtest it over a known bad day |
+
+For each rule it shows the firings (over all the alerts, that is label
+sets, it made) and how many a day, the short ones, how many times `for`
+kept it quiet (pending, then gone), the share of the time it was firing,
+how long a firing usually lasts, and when it last fired. **Backtest**
+opens the replay with the rule filled in, to try another threshold or
+`for`. The rules that never fired are listed by name under the table.
+
+Good to know:
+
+- Over 30 days it reads one point every few minutes: very short firings
+  may not show, and short ones are not counted. Choose 7 days for those.
+- A log rule's firings are events and short by nature; they are never
+  called flapping.
+- It reads what the metric store still has: nothing older than its
+  retention, and nothing from before vigil wrote `ALERTS`.
+
 ### Rules on logs
 
 A group with `type: logs` holds LogsQL. The query must end in `| stats …`;

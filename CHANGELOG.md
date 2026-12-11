@@ -16,6 +16,17 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Rule calibration** (Alerts → Calibration): how every alert rule
+  behaved over the last day, 7 or 30 days, from the `ALERTS` series:
+  firings a day, short firings, what `for` kept quiet, share of time
+  firing, last firing. Rules that are failing, always firing, noisy or
+  flapping come first; those that never fired are listed. A Backtest
+  button replays one with another threshold. `GET /api/v1/rules/calibration`.
+- **More alert conditions in Explore's alert form**: against the same time
+  last week (rises, falls or changes by more than a percentage), no data at
+  all, a series that stops arriving, and for logs "fewer than N lines",
+  which also catches a log that goes quiet.
+
 - **Rule backtest.** How often a metric alert rule would have fired over
   the last 1, 3 or 7 days, replayed with the same `for` and
   `keep_firing_for` as live: firings, how long, the highest value, and how

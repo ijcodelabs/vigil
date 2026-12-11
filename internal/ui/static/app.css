@@ -159,6 +159,7 @@ tr:last-child td { border-bottom: none; }
 tr.click { cursor: pointer; }
 tr.click:hover td { background: var(--panel-2); }
 td.num { text-align: right; font-variant-numeric: tabular-nums; }
+th.num { text-align: right; }
 
 .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
 td.lvl-ok { color: var(--ok); }
