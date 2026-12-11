@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useMemo, useRef, api, useLoad, setParams, Badge, ErrorBox, fmtNum, fmtUnit } from './lib.js';
-import { Chart, useRange, rangeParams, COLORS, parseLines } from './explore.js';
+import { Chart, useRange, rangeParams, COLORS, parseLines, Attributes } from './explore.js';
 import { TimeRange } from './timerange.js';
 import { MapView } from './map.js';
 
@@ -385,6 +385,9 @@ function ServiceView({ name, params, admin }) {
   }, [range, name], 30000);
   const markers = marks?.markers || [];
   const [checkAt, setCheckAt] = useState(null);
+  // The attributes of this service's spans, for the window they were asked for.
+  const [attrsAt, setAttrsAt] = useState(null);
+  useEffect(() => { setAttrsAt(at => at && win()); }, [range]);
   const zoom = (a, b) => setRange({ from: a, to: b });
   const svc = n => html`<a href=${'#/services/' + encodeURIComponent(n) + '?' + new URLSearchParams(rangeParams(range))}>${n}</a>`;
   return html`
@@ -445,7 +448,12 @@ function ServiceView({ name, params, admin }) {
       <label style="margin: 0">Slower than <input type="number" min="0" style="width: 90px" value=${minMs} placeholder="ms"
         onChange=${e => setMinMs(e.target.value)} aria-label="Slower than, in milliseconds" /> ms</label>
       ${op && html`<span class="chip">${op}</span><button class="small" onClick=${() => setOp('')}>All operations</button>`}
+      <span class="spacer"></span>
+      <button class="small" aria-pressed=${!!attrsAt} onClick=${() => setAttrsAt(attrsAt ? null : win())}
+        title="Every attribute this service's stored spans carry in the time range, with its most common values">Attributes</button>
     </div>
+    ${attrsAt && html`<${Attributes} kind="spans" title=${`Attributes of ${name}'s stored spans`} query=${`"resource_attr:service.name":=${q(name)}`}
+      from=${attrsAt[0]} to=${attrsAt[1]} onClose=${() => setAttrsAt(null)} />`}
     <${ErrorBox} error=${tracesError && (/no trace store/.test(tracesError) ? 'This server keeps no traces: it has no trace store (storage.traces_url). The numbers above do not need one.' : tracesError)} />
     <div class="panel flush">${tracesError ? null : !traces ? html`<div class="empty">Loading…</div>` : traces.length === 0
       ? html`<div class="empty">No stored traces match. The numbers above count every request; traces are stored for the share set by <code>otlp.traces.sample</code>, and always when they failed. A trace shows here a few seconds after it ends.</div>`
@@ -468,8 +476,44 @@ function WorkItemCost({ item }) {
     ? html` · ${cost.calls} model calls in the last 7 days, about <strong>${usd(cost.cost_usd)}</strong>` : ''}</div>`;
 }
 
+// traceModel turns a trace as the Jaeger API answers it (the trace store's,
+// or an opened OTLP file's, which the server puts in the same form) into
+// what the waterfall draws; null when it has no spans.
+export function traceModel(trace) {
+  if (!trace || trace.spans.length === 0) return null;
+  // The store answers in Jaeger's form: times in microseconds, attributes
+  // as tags, events as logs, the service under the span's process.
+  const tagMap = tags => Object.fromEntries((tags || []).map(t => [t.key, String(t.value)]));
+  const all = trace.spans.map(sp => {
+    const tags = tagMap(sp.tags), proc = trace.processes[sp.processID] || {};
+    const parent = (sp.references || []).find(r => r.refType === 'CHILD_OF');
+    const fields = { ...tags };
+    delete fields.error;
+    for (const [k, v] of Object.entries(tagMap(proc.tags))) fields['resource: ' + k] = v;
+    const events = (sp.logs || []).map(l => tagMap(l.fields));
+    const exc = events.find(e => e.event === 'exception');
+    if (exc) for (const k of ['exception.type', 'exception.message', 'exception.stacktrace']) if (exc[k]) fields[k] = exc[k];
+    if (events.length) fields.events = String(events.length);
+    return { span_id: sp.spanID, parent_span_id: parent && parent.spanID, name: sp.operationName, service: proc.serviceName || 'unknown',
+      start: sp.startTime / 1000, dur: sp.duration / 1000, failed: tags.error === 'true', fields, children: [] };
+  });
+  const byId = new Map(all.map(s => [s.span_id, s]));
+  const roots = [];
+  for (const s of all) {
+    const parent = s.parent_span_id && byId.get(s.parent_span_id);
+    if (parent) parent.children.push(s); else { s.orphan = !!s.parent_span_id; roots.push(s); }
+  }
+  const order = [];
+  const walk = (s, depth) => { s.depth = depth; order.push(s); s.children.sort((a, b) => a.start - b.start).forEach(c => walk(c, depth + 1)); };
+  roots.sort((a, b) => a.start - b.start).forEach(r => walk(r, 0));
+  const t0 = Math.min(...all.map(s => s.start)), t1 = Math.max(...all.map(s => s.start + s.dur));
+  const services = [...new Set(all.map(s => s.service))].sort();
+  return { order, t0, total: Math.max(t1 - t0, 0.001), services, root: roots.find(r => !r.orphan) || roots[0],
+    errors: all.filter(s => s.failed).length, partial: roots.some(r => r.orphan),
+    workItem: all.map(s => s.fields['work_item.key'] || s.fields['resource: work_item.key']).find(Boolean) };
+}
+
 function TraceView({ id, params }) {
-  const [open, setOpen] = useState(null);
   const { data: trace, error } = useLoad(async () => {
     if (!/^[0-9a-f]{16,32}$/.test(id)) throw new Error('This is not a trace id.');
     const r = await api('/api/v1/traces/jaeger/api/traces/' + id);
@@ -477,39 +521,7 @@ function TraceView({ id, params }) {
   }, [id]);
   const { data: cost } = useLoad(() => spanCost('trace=' + id), [id]);
 
-  const view = useMemo(() => {
-    if (!trace || trace.spans.length === 0) return null;
-    // The store answers in Jaeger's form: times in microseconds, attributes
-    // as tags, events as logs, the service under the span's process.
-    const tagMap = tags => Object.fromEntries((tags || []).map(t => [t.key, String(t.value)]));
-    const all = trace.spans.map(sp => {
-      const tags = tagMap(sp.tags), proc = trace.processes[sp.processID] || {};
-      const parent = (sp.references || []).find(r => r.refType === 'CHILD_OF');
-      const fields = { ...tags };
-      delete fields.error;
-      for (const [k, v] of Object.entries(tagMap(proc.tags))) fields['resource: ' + k] = v;
-      const events = (sp.logs || []).map(l => tagMap(l.fields));
-      const exc = events.find(e => e.event === 'exception');
-      if (exc) for (const k of ['exception.type', 'exception.message', 'exception.stacktrace']) if (exc[k]) fields[k] = exc[k];
-      if (events.length) fields.events = String(events.length);
-      return { span_id: sp.spanID, parent_span_id: parent && parent.spanID, name: sp.operationName, service: proc.serviceName || 'unknown',
-        start: sp.startTime / 1000, dur: sp.duration / 1000, failed: tags.error === 'true', fields, children: [] };
-    });
-    const byId = new Map(all.map(s => [s.span_id, s]));
-    const roots = [];
-    for (const s of all) {
-      const parent = s.parent_span_id && byId.get(s.parent_span_id);
-      if (parent) parent.children.push(s); else { s.orphan = !!s.parent_span_id; roots.push(s); }
-    }
-    const order = [];
-    const walk = (s, depth) => { s.depth = depth; order.push(s); s.children.sort((a, b) => a.start - b.start).forEach(c => walk(c, depth + 1)); };
-    roots.sort((a, b) => a.start - b.start).forEach(r => walk(r, 0));
-    const t0 = Math.min(...all.map(s => s.start)), t1 = Math.max(...all.map(s => s.start + s.dur));
-    const services = [...new Set(all.map(s => s.service))].sort();
-    return { order, t0, total: Math.max(t1 - t0, 0.001), services, root: roots.find(r => !r.orphan) || roots[0],
-      errors: all.filter(s => s.failed).length, partial: roots.some(r => r.orphan),
-      workItem: all.map(s => s.fields['work_item.key'] || s.fields['resource: work_item.key']).find(Boolean) };
-  }, [trace]);
+  const view = useMemo(() => traceModel(trace), [trace]);
 
   const none = /no trace store/.test(error || '');
   if (error) return html`<div class="head"><a href="#/services">← Services</a><h1>Trace</h1></div>
@@ -521,7 +533,9 @@ function TraceView({ id, params }) {
   return html`
     <div class="head"><a href=${'#/services/' + encodeURIComponent(view.root.service)}>← ${view.root.service}</a>
       <h1>${view.root.name}</h1>${view.errors > 0 && html`<${Badge} kind="bad">${view.errors} failed<//>`}<span class="spacer"></span>
-      <a class="btn" href=${`#/explore/logs?q=${encodeURIComponent(`trace_id:=${q(id)}`)}&from=${Math.floor(view.t0 / 1000) - 60}&to=${Math.ceil((view.t0 + view.total) / 1000) + 60}`}>Logs of this trace</a></div>
+      <a class="btn" href=${`#/explore/logs?q=${encodeURIComponent(`trace_id:=${q(id)}`)}&from=${Math.floor(view.t0 / 1000) - 60}&to=${Math.ceil((view.t0 + view.total) / 1000) + 60}`}>Logs of this trace</a>
+      <a class="btn" href=${'/api/v1/otlp/export/traces/' + id} download=${`trace-${id}.otlp.json`}
+        title="The whole trace as an OTLP JSON file (ExportTraceServiceRequest), for an incident, a postmortem or a developer">Download as OTLP JSON</a></div>
     <div class="panel">
       <div><strong>${ms(view.total)}</strong> · ${view.order.length} spans · ${new Date(view.t0).toLocaleString()} · <span class="mono muted">${id}</span></div>
       ${cost && html`<div style="margin-top: 6px" title=${cost.limits.join(' ')}>${cost.calls} model call${cost.calls === 1 ? '' : 's'},
@@ -530,6 +544,16 @@ function TraceView({ id, params }) {
       <div style="margin-top: 6px">${view.services.map(s => html`<span class="chip"><span class="dot" style="background: ${color(s)}"></span>${s}</span>`)}</div>
       ${view.partial && html`<div class="muted" style="margin-top: 6px">Part of this trace is missing: some spans' parents were not stored (not sampled, not sent yet, or sent to a server that does not keep traces).</div>`}
     </div>
+    <${Waterfall} view=${view} />
+    <p class="muted">Bars share one time axis, from the start of the first span to the end of the last. Click a span for everything it recorded.</p>`;
+}
+
+// Waterfall draws a traceModel: a bar per span on one time axis; a click
+// on a span shows everything it recorded.
+export function Waterfall({ view }) {
+  const [open, setOpen] = useState(null);
+  const color = s => COLORS[view.services.indexOf(s) % COLORS.length];
+  return html`
     <div class="panel flush waterfall">
       ${view.order.map(s => html`
         <div class="span ${s.failed ? 'failed' : ''} ${open === s.span_id ? 'open' : ''}" onClick=${() => setOpen(open === s.span_id ? null : s.span_id)}>
@@ -552,6 +576,5 @@ function TraceView({ id, params }) {
           ${Object.entries(s.fields).filter(([, v]) => v !== '').sort().map(([k, v]) => html`<tr><td>${k}</td>
             <td>${k === 'exception.stacktrace' ? html`<pre>${v}</pre>` : v}</td></tr>`)}
         </table></div>`}`)}
-    </div>
-    <p class="muted">Bars share one time axis, from the start of the first span to the end of the last. Click a span for everything it recorded.</p>`;
+    </div>`;
 }

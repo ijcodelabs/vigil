@@ -334,6 +334,20 @@ Grafana's Jaeger data source works against
 `https://vigil.example.com/api/v1/traces/jaeger` with the admin token as a
 bearer token.
 
+### What spans carry, and a trace as a file
+
+On a service's page, **Attributes** (next to the trace filters) lists every
+attribute the service's stored spans carry in the time range: how many
+spans have it, its type and its most common values. The names are the
+trace store's: `span_attr:http.route`, `resource_attr:host.name`, `name`,
+`status_code`. Use them in a LogsQL query over spans (above) or in an SLO
+or alert matcher.
+
+A trace's page has **Download as OTLP JSON**: the whole trace as an OTLP
+traces file, for an incident, a postmortem or a developer. Such a file, or
+one from any OpenTelemetry tool, opens under **Explore → Open a file** as a
+waterfall, without being stored ([Explore](explore.md#otlp-json-in-and-out)).
+
 ## Limits of this version
 
 - OTLP over HTTP with protobuf only; no gRPC, no JSON.

@@ -48,6 +48,40 @@ Traces: `GET /api/v1/traces/jaeger/api/…` (the trace store's Jaeger query
 API) and `GET` `POST /api/v1/traces/query` (LogsQL over spans); see
 [Services and traces](apm.md#finding-traces-yourself).
 
+### Which fields exist
+
+| | |
+|---|---|
+| `POST /api/v1/attributes/logs` | every field of the log lines a LogsQL `query` matches between `start` and `end` (Unix seconds or RFC 3339): how many lines carry it, a type guessed from its values (`number`, `bool`, `string`) and its five most common values with counts |
+| `POST /api/v1/attributes/spans` | the same over the trace store's spans (`span_attr:…`, `resource_attr:…`, `name`, …); 501 without a trace store |
+
+The answer is `{"total", "attributes": [{"name", "hits", "type", "values":
+[{"value", "hits"}]}], "more", "errors"}`, the 40 most common fields; `more`
+counts the rest, `errors` names a field whose values the store would not
+count. The store's own fields (`_msg`, `_time`, `_stream`, `_stream_id`)
+are left out. It costs one query to the store per field.
+
+### OTLP JSON
+
+Files in OTLP's JSON encoding (the OTLP/HTTP JSON form: camelCase names,
+trace and span ids in hex, 64-bit numbers as strings, enums as numbers).
+
+| | |
+|---|---|
+| `POST /api/v1/otlp/export/logs` | `{"lines": [ … ]}`, lines as `/api/v1/logs/query` answers them (up to 5000), as an `ExportLogsServiceRequest`: a resource per stream (`service` back to `service.name`, the agent as `vigil.agent`), a scope per `logger`, `level` as severity, `trace_id`/`span_id` as the record's ids, the other fields as string attributes |
+| `POST /api/v1/otlp/export/metrics` | `query`, `start`, `end`, `step`: the range query's result as an `ExportMetricsServiceRequest`, one gauge per metric name with the series' labels as attributes and the query as its description. Up to 2000 series and 500 000 points |
+| `GET /api/v1/otlp/export/traces/{id}` | the whole trace from the trace store as an `ExportTraceServiceRequest`, read through its Jaeger API (times in microseconds; `span.kind`, `otel.status_code`, `otel.scope.name` back to their OTLP fields) |
+| `POST /api/v1/otlp/import` | the body is an OTLP JSON file, up to 10 MB: one export request, or one per line as a collector's file exporter writes them, of any of the three kinds. Nothing is stored; the answer is `{"logs": [lines as /logs/query answers them], "logs_total", "metrics": [series as /query_range answers them], "from", "to", "traces": [traces as the Jaeger API answers them], "notes"}`, named as the OTLP receiver would have named them. A file that is not OTLP JSON gets a 400 that says why |
+
+Ids written in base64 (what protobuf's own JSON mapping writes) are read
+too. The export routes answer with `Content-Disposition: attachment`.
+
+```bash
+curl -H "Authorization: Bearer $T" -OJ https://vigil/api/v1/otlp/export/traces/4bf92f3577b34da6a3ce929d0e0e4736
+curl -H "Authorization: Bearer $T" -OJ --data-urlencode 'query=up' -d start=1765440000 -d end=1765443600 -d step=60 https://vigil/api/v1/otlp/export/metrics
+curl -H "Authorization: Bearer $T" --data-binary @trace.otlp.json https://vigil/api/v1/otlp/import
+```
+
 ## Rules and alerts
 
 | | |

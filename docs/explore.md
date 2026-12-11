@@ -96,6 +96,15 @@ filter on. [Metric reference](metrics.md) says what each one means.
   picker returns to "the last …".
 - **Refresh** re-runs the query on a timer.
 - Up to 60 series are drawn. If the query returns more, narrow it.
+- **Labels** lists every label of the result's series: how many series
+  carry it, how many values it has and the most common ones. Clicking a
+  value adds `label="value"` to the query (Alt-click: `label!="value"`)
+  when the query is one selector such as `metric{…}`; for anything more
+  it says what to add.
+- **Download as OTLP JSON** saves the result over the time range as an
+  OTLP metrics file: one gauge per metric name, a data point per step,
+  the labels as attributes and the query as the description. See
+  [OTLP JSON in and out](#otlp-json-in-and-out).
 
 ### PromQL in five minutes
 
@@ -194,6 +203,16 @@ Most of these are under **Saved** already.
   [A line's context](#a-lines-context). **Explain…** (admins, with a
   language model set up) asks the model about it, from that context.
 - The newest lines up to the chosen limit are shown.
+- **Fields** lists every field of the lines the query matches in the time
+  range (all of them, not only those shown): how many lines carry it, what
+  type its values look like (number, bool or text) and its five most common
+  values with counts. Click a value to filter on it, Alt-click to exclude
+  it, the same as **filter** and **exclude** on a line. It answers "what can
+  I filter on here?", and what a log alert rule or an SLO can match. The 40
+  most common fields are listed; a narrower query shows the rarer ones.
+- **Download as OTLP JSON** (next to the controls: the lines shown; under
+  an opened line: that line) saves them as an OTLP logs file. See
+  [OTLP JSON in and out](#otlp-json-in-and-out).
 
 ### A line's context
 
@@ -332,6 +351,44 @@ If your profiles are files in git ([Fleet](fleet.md)), make the same change
 there: `vigil apply -prune` removes profiles the files do not have. A
 pattern for several containers, or a rule for several agents, goes into a
 profile by hand ([Agent configuration](configs.md)).
+
+## OTLP JSON in and out
+
+OTLP is OpenTelemetry's format. Its JSON form is what every OpenTelemetry
+tool reads, so a file of it can go with an incident or a postmortem, to a
+developer, or to an AI assistant.
+
+**Out.** Every Download as OTLP JSON builds the file on the server:
+
+- **A log line, or the lines shown** (Logs): an `ExportLogsServiceRequest`.
+  The line's stream labels become the resource (`service` as
+  `service.name`, the agent as `vigil.agent`), `logger` the scope, `level`
+  the severity, `trace_id` and `span_id` the record's ids, the other fields
+  attributes. The log store keeps every field as text, so the attributes
+  are strings.
+- **A metric query's result** (Metrics): an `ExportMetricsServiceRequest`
+  of gauges over the time range, whatever the metric was where it came
+  from: a result is numbers over time, and that is what a gauge says.
+- **A trace** (Services → a trace → **Download as OTLP JSON**): an
+  `ExportTraceServiceRequest` with every stored span, its attributes,
+  events, links, status and resource. Times are to the microsecond, as the
+  trace store answers them.
+
+**In.** **Explore → Open a file**: drop an OTLP JSON file on the page or
+choose one, up to 10 MB. One export request, or one per line as a
+collector's file exporter writes them; logs, metrics and traces may be
+mixed. The file is only shown, nothing of it is stored:
+
+- log lines as under Logs, with the names the OTLP receiver would store
+  them under (only `service.name`, `service.namespace`,
+  `service.instance.id` and `deployment.environment` of the resource are
+  kept, as on the way in); **filter** and **exclude** narrow them;
+- metrics as a chart and a table, histograms and summaries as their
+  `_count` and `_sum`;
+- each trace as a waterfall, the same as in Services.
+
+A file that is not OTLP JSON is refused with the reason (not JSON, no
+`resourceLogs`/`resourceMetrics`/`resourceSpans`, an id that is not hex).
 
 ## From Explore to elsewhere
 

@@ -209,6 +209,10 @@ large fleets. Expect rough edges, and please say what you find.
 - **Context and Explain on a log line** in Explore: how often lines like
   it come, the lines around it, what happened on the host then, and, with
   a language model set up, what it means. [Explore](docs/explore.md#a-lines-context)
+- **OTLP JSON in and out** in Explore: download a log line, a metric
+  query's result or a trace as an OpenTelemetry file, open such a file to
+  look at it, and see which fields the lines or spans of a query carry,
+  with their most common values. [Explore](docs/explore.md#otlp-json-in-and-out)
 - **Grafana, if you want it**: the server answers Grafana's data sources
   for metrics, logs, traces and alerts, through read-only tokens.
 - **An API** for everything the interface does.

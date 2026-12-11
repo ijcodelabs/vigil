@@ -1,8 +1,10 @@
 import { html, useState, useEffect, useRef, api, useLoad, setParams, Tabs, ErrorBox, Dialog, fmtNum, fmtUnit } from './lib.js';
 import { Preview, Answer } from './home.js';
+import { entityOfField, entityHref } from './security.js';
 import uPlot from '../vendor/uPlot.esm.js';
 import { QueryTools, remember } from './saved.js';
 import { TimeRange, RANGES } from './timerange.js';
+import { traceModel, Waterfall } from './services.js';
 
 export { RANGES }; // from timerange.js; dashboards and sessions take it from here
 export const REFRESH = [['Off', 0], ['5s', 5], ['10s', 10], ['30s', 30], ['1m', 60]];
@@ -10,13 +12,14 @@ export const COLORS = ['#5794f2', '#73bf69', '#f2cc0c', '#ff7383', '#b877d9', '#
 const MAX_SERIES = 60;
 
 export function Explore({ route, me, admin }) {
-  const tab = ['logs', 'volume'].includes(route.parts[1]) ? route.parts[1] : 'metrics';
+  const tab = ['logs', 'volume', 'file'].includes(route.parts[1]) ? route.parts[1] : 'metrics';
   return html`
     <div class="head"><h1>Explore</h1><span class="spacer"></span>
       <a class="btn" href="/docs/explore" target="_blank" rel="noopener" title="How to use Explore, with examples">Help</a></div>
-    <${Tabs} base="explore" current=${tab} tabs=${[['metrics', 'Metrics'], ['logs', 'Logs'], ['volume', 'Log volume']]} />
+    <${Tabs} base="explore" current=${tab} tabs=${[['metrics', 'Metrics'], ['logs', 'Logs'], ['volume', 'Log volume'], ['file', 'Open a file']]} />
     ${tab === 'metrics' ? html`<${Metrics} key=${'m' + route.nav} params=${route.params} me=${me} admin=${admin} />`
       : tab === 'volume' ? html`<${Volume} key=${'v' + route.nav} params=${route.params} />`
+      : tab === 'file' ? html`<${OtlpFile} />`
       : html`<${Logs} key=${'l' + route.nav} params=${route.params} me=${me} admin=${admin} />`}`;
 }
 
@@ -168,6 +171,7 @@ function Metrics({ params, me, admin }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [browsing, setBrowsing] = useState(false);
+  const [labels, setLabels] = useState(false);
   const ran = useRef('');
 
   const run = async (q = query) => {
@@ -181,7 +185,7 @@ function Metrics({ params, me, admin }) {
     setParams(['explore', 'metrics'], { q, ...rangeParams(range) });
     try {
       const r = await api('/api/v1/query_range', { method: 'POST', body: new URLSearchParams({ query: q, start: from, end: to, step }) });
-      setResult({ series: r.data.result, from, to, step });
+      setResult({ series: r.data.result, from, to, step, query: q });
       setError(null);
       remember(me.user, 'metrics', q);
     } catch (e) { setError(e.message); }
@@ -195,12 +199,24 @@ function Metrics({ params, me, admin }) {
   }, [refresh, range]);
 
   const shown = result ? result.series.slice(0, MAX_SERIES) : [];
+  const save = () => download('/api/v1/otlp/export/metrics', { body: new URLSearchParams({ query: result.query, start: result.from, end: result.to, step: result.step }) }, 'metrics.otlp.json')
+    .catch(e => setError(e.message));
+  // A label value picked in the labels panel narrows the query, when the
+  // query is one selector; anything more is left to the person.
+  const pick = (k, v, exclude) => {
+    const next = addMatcher(query, k, v, exclude);
+    if (next === null) { setNote(`The query is not a single selector; add ${k}${exclude ? '!=' : '='}${JSON.stringify(v)} where it belongs.`); return; }
+    setNote(null); setQuery(next); run(next);
+  };
   return html`
     <div class="panel">
       <${QueryBox} value=${query} onChange=${setQuery} onRun=${() => run()} label="PromQL query"
         placeholder=${'PromQL, e.g. rate(host_cpu_seconds_total{mode!="idle"}[5m])  ·  Enter runs it'} />
       <${RangeBar} range=${range} setRange=${setRange} refresh=${refresh} setRefresh=${setRefresh} onRun=${() => run()} busy=${busy}>
         <button onClick=${() => setBrowsing(true)} title="List every metric that has data in this time range">Show metrics</button>
+        ${result && result.series.length > 0 && html`<button onClick=${() => setLabels(!labels)} aria-pressed=${labels}
+          title="Every label of these series, with its most common values">Labels</button>
+          <button onClick=${save} title="This result over the time range as an OTLP JSON file (gauges)">Download as OTLP JSON</button>`}
         <${QueryTools} type="metrics" me=${me} admin=${admin} query=${query} onPick=${q => { setQuery(q); run(q); }} onNote=${setNote} />
       <//>
       <${ErrorBox} error=${error} />
@@ -211,6 +227,7 @@ function Metrics({ params, me, admin }) {
     ${result && (result.series.length === 0
       ? html`<div class="panel empty">The query returned no data for this time range.</div>`
       : html`
+        ${labels && html`<${SeriesLabels} series=${result.series} onPick=${pick} onClose=${() => setLabels(false)} />`}
         ${result.series.length > MAX_SERIES && html`<div class="notice">Showing the first ${MAX_SERIES} of ${result.series.length} series. Narrow the query to see the rest.</div>`}
         <div class="panel"><${Chart} result=${{ ...result, series: shown }} onZoom=${(from, to) => setRange({ from, to })} /></div>
         <div class="panel flush"><table>
@@ -431,6 +448,8 @@ function Logs({ params, me, admin }) {
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState(false);
   const [lost, setLost] = useState(null); // while reconnecting: the reason
+  const [fields, setFields] = useState(false);
+  const [asked, setAsked] = useState(null); // the query and window the lines are from
   const tail = useRef(null);
 
   const stopTail = () => { tail.current?.abort(); tail.current = null; setLive(false); setLost(null); };
@@ -451,6 +470,7 @@ function Logs({ params, me, admin }) {
       const list = parseLines(text);
       list.sort((a, b) => (a._time < b._time ? 1 : a._time > b._time ? -1 : 0));
       setRows(list);
+      setAsked({ q, from, to });
       setHits(mergeHits(h));
       setError(null);
       remember(me.user, 'logs', q);
@@ -558,6 +578,10 @@ function Logs({ params, me, admin }) {
         <select aria-label="Line limit" value=${limit} onChange=${e => setLimit(+e.target.value)}>
           ${LIMITS.map(n => html`<option value=${n}>Up to ${n} lines</option>`)}</select>
         ${live ? html`<button onClick=${stopTail}>■ Stop live tail</button>` : html`<button onClick=${startTail}>▶ Live tail</button>`}
+        <button onClick=${() => setFields(!fields)} aria-pressed=${fields} disabled=${live}
+          title="Every field of the lines this query matches in the time range: how many lines carry it, its type and most common values">Fields</button>
+        ${rows && rows.length > 0 && html`<button title="The lines shown as an OTLP JSON file (ExportLogsServiceRequest)"
+          onClick=${() => saveLines(rows).catch(e => setError(e.message))}>Download as OTLP JSON</button>`}
         <${QueryTools} type="logs" me=${me} admin=${admin} query=${query} onPick=${q => { setQuery(q); run(q); }} onNote=${setNote} />
       <//>
       <${ErrorBox} error=${error} />
@@ -568,6 +592,8 @@ function Logs({ params, me, admin }) {
       <div class="row muted" style="font-size: 12px"><span>${new Date(hits.times[0]).toLocaleString()}</span><span class="spacer"></span>
         <span>${fmtNum(hits.total)} lines match</span><span class="spacer"></span><span>${new Date(hits.times[hits.times.length - 1]).toLocaleString()}</span></div>
     </div>`}
+    ${fields && asked && !live && html`<${Attributes} kind="logs" title="Fields in these lines" query=${asked.q} from=${asked.from} to=${asked.to}
+      onPick=${addFilter} onClose=${() => setFields(false)} />`}
     ${note && html`<div class="notice">${note}</div>`}
     ${dropping && html`<${DropDialog} row=${dropping} onClose=${() => setDropping(null)} onSaved=${n => { setNote(n); setDropping(null); }} />`}
     ${explaining && html`<${ExplainLine} row=${explaining} onClose=${() => setExplaining(null)} />`}
@@ -656,7 +682,7 @@ function ExplainLine({ row, onClose }) {
   <//>`;
 }
 
-function LogRow({ row, onFilter, onDrop, onExplain }) {
+function LogRow({ row, onFilter, onDrop, onExplain, imported }) {
   const [open, setOpen] = useState(false);
   const [context, setContext] = useState(false);
   const known = row.agent && row._stream_id; // the context needs both
@@ -670,7 +696,8 @@ function LogRow({ row, onFilter, onDrop, onExplain }) {
     ${open && html`<div class="logfields" onClick=${e => e.stopPropagation()}><table>
       ${Object.entries(row).filter(([k]) => !HIDDEN.has(k)).sort().map(([k, v]) => html`<tr>
         <td>${k}</td><td>${k === 'trace_id' && /^[0-9a-f]{16,32}$/.test(v)
-          ? html`<a href=${`#/services/~trace/${v}?t=${Math.round(t.getTime() / 1000)}`} title="Open the trace this line belongs to">${v}</a>` : v}</td>
+          ? html`<a href=${`#/services/~trace/${v}?t=${Math.round(t.getTime() / 1000)}`} title="Open the trace this line belongs to">${v}</a>`
+          : entityOfField(row, k) ? html`<a href=${entityHref(entityOfField(row, k), v)} title="Everything vigil knows about it: incidents, SSH, proxy and runtime events">${v}</a>` : v}</td>
         <td style="white-space: nowrap"><button class="link" title="Show only lines with this value" onClick=${() => onFilter(k, v)}>filter</button>
           <button class="link" style="margin-left: 10px" title="Hide lines with this value" onClick=${() => onFilter(k, v, true)}>exclude</button></td></tr>`)}
     </table>
@@ -679,8 +706,149 @@ function LogRow({ row, onFilter, onDrop, onExplain }) {
         onClick=${() => setContext(!context)}>${context ? 'Hide context' : 'Context'}</button>`}
       ${known && onExplain && html`<button class="link" title="Ask the language model what this line means, from its context"
         onClick=${() => onExplain(row)}>Explain…</button>`}
+      ${!imported && html`<button class="link" title="This line as an OTLP JSON file (ExportLogsServiceRequest), for an incident or a developer"
+        onClick=${() => saveLines([row]).catch(e => alert(e.message))}>Download as OTLP JSON</button>`}
       ${onDrop && row.agent && sourceOf(row) && html`<button class="link" title="Make a rule so the agent no longer sends lines like this one"
         onClick=${() => onDrop(row)}>Stop sending lines like this…</button>`}</div>
     ${context && html`<${LineContext} row=${row} />`}</div>`}
   </div>`;
+}
+
+// OTLP JSON in and out
+
+// download asks the server for a file and saves it under the name the
+// server gives. A POST needs the CSRF header, so a plain link will not do.
+export async function download(path, { method = 'POST', body } = {}, fallback = 'download.json') {
+  const headers = { 'X-Vigil-CSRF': '1' };
+  if (body !== undefined && !(body instanceof URLSearchParams)) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(body); }
+  const res = await fetch(path, { method, headers, body, credentials: 'same-origin' });
+  if (!res.ok) throw new Error((await res.text()).trim() || `download failed (${res.status})`);
+  const name = (/filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || fallback;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+const saveLines = rows => download('/api/v1/otlp/export/logs', { body: { lines: rows } }, 'logs.otlp.json');
+
+// addMatcher puts label="value" (or !=) into a query that is one selector,
+// metric{...} or {...}; null for anything else.
+export function addMatcher(query, k, v, exclude) {
+  const m = /^\s*([A-Za-z_:][\w:]*)?\s*(?:\{(.*)\})?\s*$/s.exec(query);
+  if (!m || (!m[1] && m[2] === undefined)) return null;
+  const term = `${k}${exclude ? '!=' : '='}${JSON.stringify(v)}`;
+  const other = `${k}${exclude ? '=' : '!='}${JSON.stringify(v)}`;
+  const inner = (m[2] || '').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(t => t.trim()).filter(t => t && t !== term && t !== other);
+  return `${m[1] || ''}{${[...inner, term].join(', ')}}`;
+}
+
+// SeriesLabels: the labels of a metric query's series, from the result
+// itself, with how many series carry each and its most common values.
+function SeriesLabels({ series, onPick, onClose }) {
+  const by = new Map();
+  for (const s of series) for (const [k, v] of Object.entries(s.metric)) {
+    if (k === '__name__') continue;
+    if (!by.has(k)) by.set(k, { name: k, n: 0, values: new Map() });
+    const e = by.get(k); e.n++; e.values.set(v, (e.values.get(v) || 0) + 1);
+  }
+  const rows = [...by.values()].sort((a, b) => b.n - a.n || (a.name < b.name ? -1 : 1));
+  return html`<div class="panel attrs">
+    <div class="row"><strong>Labels of these ${series.length} series</strong><span class="spacer"></span>
+      <span class="muted">Click a value to keep only it; Alt-click to leave it out.</span><button class="small" onClick=${onClose}>Close</button></div>
+    ${rows.length === 0 ? html`<div class="empty">These series have no labels.</div>` : html`<table>
+      <thead><tr><th>Label</th><th style="text-align: right">Series</th><th style="text-align: right">Values</th><th>Most common</th></tr></thead>
+      <tbody>${rows.map(r => html`<tr><td class="mono">${r.name}</td><td class="num mono">${fmtNum(r.n)}</td><td class="num mono">${fmtNum(r.values.size)}</td>
+        <td>${[...r.values].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([v, n]) => html`<button class="link mono attrval" title="Alt-click to exclude"
+          onClick=${e => onPick(r.name, v, e.altKey)}>${v || '""'}</button><span class="muted"> ${n} </span>`)}</td></tr>`)}</tbody></table>`}
+  </div>`;
+}
+
+// Attributes: which fields the records of a query carry in a time window,
+// from the log store or the trace store (kind "logs" or "spans").
+export function Attributes({ kind, title, query, from, to, onPick, onClose }) {
+  const { data, error } = useLoad(() => api(`/api/v1/attributes/${kind}`, { method: 'POST',
+    body: new URLSearchParams({ query: (query || '').trim() || '*', start: Math.floor(from), end: Math.ceil(to) }) }), [kind, query, from, to]);
+  const pct = n => (data.total ? ` (${n === data.total ? 100 : (100 * n / data.total).toFixed(n * 1000 < data.total ? 2 : 1)}%)` : '');
+  return html`<div class="panel attrs">
+    <div class="row"><strong>${title}</strong>${data && html`<span class="muted">${fmtNum(data.total)} ${kind === 'spans' ? 'spans' : 'lines'} in the time range</span>`}
+      <span class="spacer"></span>${onPick && html`<span class="muted">Click a value to filter on it; Alt-click to exclude it.</span>`}
+      <button class="small" onClick=${onClose}>Close</button></div>
+    <${ErrorBox} error=${error} />
+    ${!data && !error && html`<div class="empty">Counting…</div>`}
+    ${data && (data.attributes.length === 0 ? html`<div class="empty">No fields: nothing matches in this time range.</div>` : html`<table>
+      <thead><tr><th>Field</th><th style="text-align: right">Carried by</th><th>Type</th><th>Most common values</th></tr></thead>
+      <tbody>${data.attributes.map(a => html`<tr><td class="mono">${a.name}</td><td class="num mono" style="white-space: nowrap">${fmtNum(a.hits)}${pct(a.hits)}</td>
+        <td class="muted">${a.type}</td>
+        <td>${a.values.map(v => html`${onPick ? html`<button class="link mono attrval" title="Alt-click to exclude"
+          onClick=${e => onPick(a.name, v.value, e.altKey)}>${v.value}</button>` : html`<span class="mono attrval">${v.value}</span>`}<span class="muted"> ${fmtNum(v.hits)} </span>`)}</td></tr>`)}</tbody></table>`)}
+    ${data && data.more > 0 && html`<p class="muted">${data.more} rarer fields are not listed; narrow the query to see them.</p>`}
+    ${data && data.errors.length > 0 && html`<p class="muted">Values could not be counted for: ${data.errors.join('; ')}</p>`}
+  </div>`;
+}
+
+const MAX_FILE = 10 << 20;
+
+// OtlpFile shows an OTLP JSON file (an export request, or one per line as
+// the collector's file exporter writes them) without storing it: log lines
+// as under Logs, metrics as a chart, traces as waterfalls.
+function OtlpFile() {
+  const [file, setFile] = useState(null); // { name, view }
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
+  const [filters, setFilters] = useState([]); // [field, value, exclude]
+  const input = useRef(null);
+
+  const open = async f => {
+    if (!f) return;
+    setError(null); setFilters([]);
+    if (f.size > MAX_FILE) { setError(`${f.name} is ${fmtUnit(f.size, 'bytes')}; files up to 10 MB can be opened.`); return; }
+    setBusy(true);
+    try {
+      const view = await api('/api/v1/otlp/import', { method: 'POST', body: await f.text() });
+      setFile({ name: f.name, view });
+    } catch (e) { setError(`${f.name}: ${e.message}`); setFile(null); }
+    setBusy(false);
+  };
+  const drop = e => { e.preventDefault(); setOver(false); open(e.dataTransfer.files[0]); };
+  const filter = (k, v, exclude) => setFilters(old => [...old.filter(([a, b]) => !(a === k && b === v)), [k, v, !!exclude]]);
+
+  const v = file?.view;
+  const lines = v ? v.logs.filter(r => filters.every(([k, val, ex]) => (r[k] === val) !== ex)) : [];
+  const chart = v && v.metrics.length > 0 && (() => {
+    let from = v.from, to = v.to;
+    if (to - from < 60) { from -= 30; to += 30; }
+    return { series: v.metrics.slice(0, MAX_SERIES), from, to, step: Math.max(1, Math.ceil((to - from) / 300)) };
+  })();
+  const traces = v ? v.traces.map(t => ({ id: t.traceID, view: traceModel(t) })).filter(t => t.view) : [];
+  return html`
+    <div class="panel dropzone ${over ? 'over' : ''}" onDragOver=${e => { e.preventDefault(); setOver(true); }} onDragLeave=${() => setOver(false)} onDrop=${drop}>
+      <p style="margin-top: 0">Drop an OTLP JSON file here, or <button class="link" onClick=${() => input.current.click()}>choose one</button>:
+        logs, metrics or traces, as an OpenTelemetry SDK, a collector's file exporter or vigil's own “Download as OTLP JSON” writes them.</p>
+      <input type="file" accept=".json,.jsonl,application/json" ref=${input} style="display: none" onChange=${e => { open(e.target.files[0]); e.target.value = ''; }} />
+      <p class="muted" style="margin-bottom: 0">The file is only shown here, nothing of it is stored. Up to 10 MB.</p>
+      ${busy && html`<p class="muted">Reading…</p>`}
+      <${ErrorBox} error=${error} />
+    </div>
+    ${v && html`<div class="panel"><strong>${file.name}</strong>: ${fmtNum(v.logs_total)} log lines · ${fmtNum(v.metrics.length)} series · ${fmtNum(v.traces.length)} traces
+      ${v.notes.map(n => html`<div class="muted">${n}</div>`)}</div>`}
+    ${chart && html`<h2 class="section">Metrics</h2>
+      ${v.metrics.length > MAX_SERIES && html`<div class="notice">Showing the first ${MAX_SERIES} of ${v.metrics.length} series.</div>`}
+      <div class="panel"><${Chart} result=${chart} /></div>
+      <div class="panel flush"><table><thead><tr><th>Series (${v.metrics.length})</th><th style="text-align: right">Points</th><th style="text-align: right">Last value</th></tr></thead>
+        <tbody>${chart.series.map((s, i) => html`<tr><td class="mono"><span class="dot" style="background: ${COLORS[i % COLORS.length]}"></span>${seriesName(s.metric)}</td>
+          <td class="num mono">${s.values.length}</td><td class="num mono">${fmtNum(s.values[s.values.length - 1][1])}</td></tr>`)}</tbody></table></div>`}
+    ${traces.length > 0 && html`<h2 class="section">Traces</h2>${traces.map(t => html`
+      <div class="panel"><strong>${t.view.root.service}</strong> ${t.view.root.name} · ${fmtUnit(t.view.total / 1000, 'seconds')} · ${t.view.order.length} spans ·
+        ${new Date(t.view.t0).toLocaleString()} · <span class="mono muted">${t.id}</span>
+        ${t.view.errors > 0 && html` · <span class="error-text">${t.view.errors} failed</span>`}</div>
+      <${Waterfall} view=${t.view} />`)}`}
+    ${v && v.logs.length > 0 && html`<h2 class="section">Log lines</h2>
+      ${filters.length > 0 && html`<div class="row" style="margin-bottom: 8px; justify-content: flex-start">${filters.map(([k, val, ex]) => html`
+        <span class="chip mono">${ex ? 'not ' : ''}${k}=${val} <button class="link" aria-label="Remove this filter" onClick=${() => setFilters(filters.filter(f => f[0] !== k || f[1] !== val))}>×</button></span>`)}
+        <span class="muted">${lines.length} of ${v.logs.length} lines</span></div>`}
+      <div class="panel flush logs">${lines.map((r, i) => html`<${LogRow} key=${i + r._time} row=${r} onFilter=${filter} imported />`)}
+        ${lines.length === 0 && html`<div class="empty">No line matches the filters.</div>`}</div>`}`;
 }
