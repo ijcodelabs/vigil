@@ -2006,6 +2006,52 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
 
+## OTLP JSON in and out, which fields exist (built 2026-12-11, branch otlp/json-attributes)
+
+- `internal/otlpjson`: the OTLP/JSON encoding of the three export
+  requests on top of protojson (`UseEnumNumbers`, then the ids rewritten
+  base64 → hex through a generic JSON walk; reading does the reverse and
+  also takes base64 ids, told apart by length, and one request per line).
+  No hand-written structs: the proto types are already a dependency.
+  Conversions: stored log rows → logs request (`FromLogRows`), range
+  result → gauges (`FromSeries`), metrics request → series
+  (`SeriesOf`), Jaeger trace ⇄ traces request (`FromJaeger`/`ToJaeger`,
+  OpenTelemetry's Jaeger names: `span.kind`, `otel.status_code`,
+  `otel.scope.name`, `error`, `w3c.tracestate`). Round trips tested
+  against the specification's examples and the Claude Code fixtures.
+- Server (`internal/server/otlpjson.go`): `POST /api/v1/otlp/export/logs`
+  (the interface sends the rows it has), `…/export/metrics` (the server
+  runs the range query, `rangeMatrix`), `GET …/export/traces/{id}` (the
+  trace store's Jaeger API, the same answer the waterfall draws; LogsQL
+  rows would carry more but their field names were not verifiable without
+  a trace store), `POST /api/v1/otlp/import` (10 MB, viewer, stores
+  nothing). Built on the server so the browser holds no OTLP mapping and
+  the import shows names as the receiver would store them: logs through
+  `otlp.LogEntries` (a wrapper of the receiver's `convertLogs`, in
+  `internal/otlp/view.go`), plus `vigil.agent` back to `agent`.
+- Import into the stores is not built: it would bypass the agent (no
+  agent id, limits, emitter stamping); a person who wants that can send the
+  file to an agent's OTLP endpoint.
+- `POST /api/v1/attributes/logs` and `/spans`: `field_names` for the
+  counts, then per field (40 most common, 6 at a time)
+  `<query> | filter "f":* | top 5 by ("f")` for the values (`field_values`
+  with a limit gives an arbitrary subset, and `top` without the filter
+  counts the empty value first). Type guessed from the top values.
+- UI: Explore → Logs **Fields** and **Download as OTLP JSON** (lines
+  shown; an opened line), Metrics **Labels** (from the result, in the
+  browser; a click adds a matcher only to a single selector) and
+  **Download as OTLP JSON**, a new tab **Open a file** (drop zone; lines,
+  chart, waterfalls; local filter/exclude). Services: **Attributes** above
+  the traces list (values not clickable: the list has no free query), and
+  **Download as OTLP JSON** on a trace. `traceModel`/`Waterfall` split out
+  of `TraceView` for the file view.
+- Checked against the VM's VictoriaLogs and VictoriaMetrics with
+  `otlpjsontest` data: fields and values on 20 synthetic lines and on 24 h
+  of real lines (40 fields listed, 1 more), log and metric export, the
+  exported files opened again. Not checked: anything with a trace store
+  (export of a real trace, span attributes), and the interface in a
+  browser.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes

@@ -16,6 +16,16 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **OTLP JSON in and out.** Explore downloads a log line (or the lines
+  shown), a metric query's result over the range and, on a trace's page,
+  a whole trace as an OTLP JSON file; **Explore → Open a file** shows such
+  a file (logs, metrics, traces, up to 10 MB) without storing it.
+  `/api/v1/otlp/export/…`, `POST /api/v1/otlp/import`.
+- **Which fields exist.** **Fields** under Explore → Logs, **Labels** under
+  Metrics and **Attributes** on a service's page: every field of what the
+  query matches, how many records carry it, its type and its most common
+  values; a click filters on a value. `POST /api/v1/attributes/logs`,
+  `/attributes/spans`.
 - **Rule backtest.** How often a metric alert rule would have fired over
   the last 1, 3 or 7 days, replayed with the same `for` and
   `keep_firing_for` as live: firings, how long, the highest value, and how

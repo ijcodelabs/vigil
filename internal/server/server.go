@@ -311,6 +311,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /select/logsql/{op}", logQuery)
 	mux.HandleFunc("POST /api/v1/logs", s.ingest(s.bounded(s.handleLogs)))
 	s.traceRoutes(mux)
+	s.otlpJSONRoutes(mux)
 	s.alertingRoutes(mux)
 	s.securityRoutes(mux)
 	s.enrollRoutes(mux)
