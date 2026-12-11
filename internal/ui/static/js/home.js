@@ -377,9 +377,12 @@ export function Home({ me, admin }) {
   const open = (id, explain = false) => setHistory({ id, explain });
   const row = inc => html`<${IncidentRow} key=${inc.id} inc=${inc} admin=${admin} ai=${ai} onAck=${setAck} onOpen=${open} />`;
 
+  // An account from the identity provider is greeted by the full name the
+  // provider sent; its user name may be an email or a made-up id.
+  const who = b.user === 'admin-token' ? me.user : b.user;
   return html`
     <div class="row" style="margin-bottom: 6px; align-items: baseline">
-      <h2 style="margin: 0">${greeting(b.user === 'admin-token' ? me.user : b.user)}</h2><span class="spacer"></span>
+      <h2 style="margin: 0">${greeting(who === me.user && me.display ? me.display : who)}</h2><span class="spacer"></span>
       <span class="muted">updated ${ago(b.generated)}</span>
     </div>
     <p style="margin: 0 0 14px">

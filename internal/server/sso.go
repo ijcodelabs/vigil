@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/ijcodelabs/vigil/internal/oidc"
 	"github.com/ijcodelabs/vigil/internal/secrets"
@@ -49,7 +50,7 @@ type ssoSettings struct {
 	Issuer   string   `json:"issuer"`
 	ClientID string   `json:"client_id"`
 	Label    string   `json:"label"`  // the button: "Sign in with <Label>"
-	Scopes   []string `json:"scopes"` // besides openid
+	Scopes   []string `json:"scopes"` // besides openid, profile and email
 	// UsernameClaim names the claim that becomes the user name
 	// (preferred_username by default; email and the subject are fallbacks).
 	UsernameClaim string `json:"username_claim"`
@@ -144,9 +145,14 @@ func (s *Server) ssoProvider(ctx context.Context) (*oidc.Provider, ssoSettings, 
 			return nil, c, errors.New("the client secret cannot be read from the secret store: " + err.Error())
 		}
 	}
-	scopes := c.Scopes
-	if len(scopes) == 0 {
-		scopes = []string{"profile", "email"}
+	// profile and email always: without them a provider sends neither a
+	// name nor an email, and the account gets a made-up name. The setting
+	// adds the scope that sends the groups.
+	scopes := []string{"profile", "email"}
+	for _, sc := range c.Scopes {
+		if !slices.Contains(scopes, sc) {
+			scopes = append(scopes, sc)
+		}
 	}
 	sum := sha256.Sum256([]byte(fmt.Sprint(c.Issuer, "\x00", c.ClientID, "\x00", secret, "\x00", scopes, "\x00", s.ssoRedirectURI())))
 	key := hex.EncodeToString(sum[:])
@@ -298,13 +304,29 @@ func (s *Server) ssoAccount(set ssoSettings, c *oidc.Claims) (user, role string,
 			return "", "", err
 		}
 	}
-	if err := s.store.PutSSOUser(name, role, key); err != nil {
+	if err := s.store.PutSSOUser(name, role, key, ssoDisplay(c)); err != nil {
 		return "", "", err
 	}
 	if got, _, err := s.store.SSOUser(key); err != nil || got != name {
 		return "", "", errors.New("the account could not be saved")
 	}
 	return name, role, nil
+}
+
+// ssoDisplay is the person's full name from the provider's name claim, for
+// greeting them: control characters dropped, at most 100 characters. The
+// user name can't carry it (no spaces), and the provider may rename people.
+func ssoDisplay(c *oidc.Claims) string {
+	n := strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, c.Name)), " ")
+	if r := []rune(n); len(r) > 100 {
+		n = string(r[:100])
+	}
+	return n
 }
 
 // ssoName picks a user name for a new provider account: the configured

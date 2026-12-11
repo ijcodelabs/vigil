@@ -27,6 +27,11 @@ already has is never taken over: the provider's account gets `@` and the
 provider's host name added. If the person is renamed at the provider, the
 account in vigil keeps its first name.
 
+vigil greets the person by the full name the provider sends (the `name`
+claim), on the home page and in the sidebar; the Users list shows it next
+to the user name. It is taken again at every sign-in, so a rename at the
+provider shows at the next one.
+
 A session from the provider lasts 24 hours (a password session lasts seven
 days), so a change of groups at the provider counts at the next sign-in, no
 later than a day after.
@@ -38,7 +43,9 @@ later than a day after.
   signs in be a viewer; set, everyone else is refused.
 - **Groups claim** — the claim in the ID token that lists the groups
   (`groups` by default). Add the scope that makes the provider send it under
-  **Scopes and claims**.
+  **Scopes and claims → Extra scopes**. vigil always asks for `openid`,
+  `profile` and `email`: without them a provider sends neither a name nor an
+  email, and the account gets a made-up `sso-…` name.
 
 The role is set again at every sign-in. An admin cannot change it in vigil
 (the Edit button is not shown for these accounts); take the person out of

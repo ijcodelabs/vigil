@@ -52,6 +52,9 @@ type principal struct {
 	// SSO is true for an account that signs in through the identity
 	// provider: it has no password in vigil.
 	SSO bool `json:"sso,omitempty"`
+	// Display is the full name the identity provider sent at the last
+	// sign-in, for greeting the person; User stays the account's id.
+	Display string `json:"display,omitempty"`
 	// session is the id of the session the caller signed in with, if any.
 	session string
 }
@@ -109,8 +112,8 @@ func (s *Server) identify(r *http.Request) (p *principal, viaCookie bool) {
 	if err != nil || !found {
 		return nil, false
 	}
-	key, _ := s.store.UserSSO(user)
-	return &principal{User: user, Role: role, SSO: key != "", session: c.Value}, true
+	key, display, _ := s.store.UserSSODisplay(user)
+	return &principal{User: user, Role: role, SSO: key != "", Display: display, session: c.Value}, true
 }
 
 // bootstrapUser marks a session opened with the admin token before any

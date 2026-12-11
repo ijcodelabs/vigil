@@ -109,7 +109,7 @@ function App() {
       <span class="spacer"></span>
       <nav class="nav"><a href="/docs/" target="_blank" rel="noopener"><span class="ic">${icon.docs}</span><span class="lbl">Docs</span></a></nav>
       <div class="who">
-        <div class="whoami"><strong>${me.user}</strong> <span class="muted">${me.role}</span></div>
+        <div class="whoami"><strong title=${me.display ? me.user : null}>${me.display || me.user}</strong> <span class="muted">${me.role}</span></div>
         ${me.version && html`<div class="version muted" title="Version of the vigil server">vigil ${me.version}</div>`}
         <div class="sidebtns">
           ${!me.bootstrap && !me.sso && html`<button class="small" title="Change password" onClick=${() => setDialog('password')}><span class="ic">${icon.key}</span><span class="lbl">Password</span></button>`}
@@ -218,7 +218,7 @@ function Users({ me, onAccountsChanged }) {
     <div class="panel flush">${users && users.length ? html`<table>
       <thead><tr><th>User</th><th>Role</th><th></th></tr></thead>
       <tbody>${users.map(u => html`<tr>
-        <td>${u.name} ${u.name === me.user && html`<span class="muted">(you)</span>`}
+        <td>${u.name}${u.display && html`${' '}<span class="muted">${u.display}</span>`} ${u.name === me.user && html`<span class="muted">(you)</span>`}
           ${u.sso && html` <span class="muted" title="Signs in through the identity provider; its role comes from the provider's groups">· single sign-on</span>`}</td>
         <td><${Badge} kind=${u.role === 'admin' ? 'info' : 'off'}>${u.role}<//></td>
         <td style="text-align: right">${!u.sso && html`<button class="small" onClick=${() => { setFormError(null); setEdit(u); }}>Edit</button>`}${' '}
