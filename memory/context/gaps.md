@@ -118,6 +118,9 @@ order:
    issues (first seen, last seen, count, new since a release). Close to
    item 5, log patterns over a range; the same template mining can feed
    it.
+   Built 2026-12-11 from error lines and span exceptions (state.md,
+   "Error tracking"); its message template is its own, not yet shared
+   with item 5.
 5. **Backtesting a rule**: how often it would have fired over the last
    days, before saving it. Cheap for vigil: the rule editor and Explore's
    alert form can run the expression as a range query.

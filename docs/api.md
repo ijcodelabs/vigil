@@ -217,6 +217,16 @@ in the `Authorization: Bearer` header and is accepted on
 | `POST /api/v1/checkins/{name}/token` | a new token, replacing the old one; admin only |
 | `DELETE /api/v1/checkins/{name}` | remove one and its history; admin only |
 
+## Errors
+
+Issues found by error tracking ([Errors](errors.md)).
+
+| | |
+|---|---|
+| `GET /api/v1/errors` | issues: `status` (`open` default, `resolved`, `ignored`, `all`), `service`, `q` (words in the title, type or service), `sort` (`last_seen` default, `count`, `first_seen`), `limit` (200, at most 1000). Answers `issues` (each with `id`, `fingerprint`, `origin` (`logs` or `traces`), `type`, `title`, `service_field`, `service`, `lang`, `first_seen`, `last_seen`, `count`, `example`, `example_agent`, `first_release`, `last_release`, `status`, `status_at`, `status_by`, `regressions`, `regressed_at`, `regression`, `query` (LogsQL for its lines) and `hours`, the last 24 hourly counts), `services` and `scan` (`enabled`, `origins`, `last_run`, `lines`, `skipped`, `overflow`, `error`) |
+| `GET /api/v1/errors/{id}` | one issue, `hours` (the last 48, `t` and `n`) and `days` (the last 14, UTC) |
+| `POST /api/v1/errors/{id}/status` | `{"status": "resolved"}`, `"ignored"` or `"open"`; admin only. A resolved issue seen again opens by itself and raises `ErrorIssueBack` |
+
 ## Service level objectives
 
 | | |

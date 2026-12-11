@@ -11,12 +11,14 @@ import { Secrets } from './secrets.js';
 import { Email } from './email.js';
 import { SSO } from './sso.js';
 import { SLOs } from './slos.js';
+import { Errors } from './errors.js';
 
 const pages = [
   ['home', 'Home', Home],
   ['dashboards', 'Dashboards', Dashboards],
   ['explore', 'Explore', Explore],
   ['services', 'Services', Services],
+  ['errors', 'Errors', Errors],
   ['slos', 'SLOs', SLOs, 'slo'],
   ['sessions', 'Sessions', Sessions, 'ai'],
   ['alerts', 'Alerts', Alerts],
@@ -36,6 +38,7 @@ const icon = {
   dashboards: html`<svg ...${S}><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg>`,
   explore: html`<svg ...${S}><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.6-3.6"/></svg>`,
   services: html`<svg ...${S}><path d="M12 3 21 8l-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg>`,
+  errors: html`<svg ...${S}><path d="M12 3.5 21 19.5H3z"/><path d="M12 10v4.5M12 17h.01"/></svg>`,
   slos: html`<svg ...${S}><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/></svg>`,
   sessions: html`<svg ...${S}><path d="M20 4H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3v3.5L11.5 16H20a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1Z"/></svg>`,
   alerts: html`<svg ...${S}><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6Z"/><path d="M10.4 19a1.8 1.8 0 0 0 3.2 0"/></svg>`,
