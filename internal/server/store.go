@@ -121,6 +121,9 @@ func OpenStore(dataDir string) (*Store, error) {
 		`ALTER TABLE users ADD COLUMN sso TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE sessions ADD COLUMN sso_sid TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE sessions ADD COLUMN created INTEGER NOT NULL DEFAULT 0`,
+		// The provider's full name for the person, set again at every
+		// sign-in; the user name stays the account's stable id.
+		`ALTER TABLE users ADD COLUMN display TEXT NOT NULL DEFAULT ''`,
 	} {
 		if err == nil {
 			if _, aerr := db.Exec(ddl); aerr != nil && !strings.Contains(aerr.Error(), "duplicate column") {
@@ -235,10 +238,13 @@ type User struct {
 	// SSO is true for an account that signs in through the identity
 	// provider and has no password in vigil.
 	SSO bool `json:"sso,omitempty"`
+	// Display is the person's full name from the provider ("" for a
+	// password account or a provider that sends none).
+	Display string `json:"display,omitempty"`
 }
 
 func (s *Store) Users() ([]User, error) {
-	rows, err := s.db.Query(`SELECT name, role, sso != '' FROM users ORDER BY name`)
+	rows, err := s.db.Query(`SELECT name, role, sso != '', display FROM users ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +252,7 @@ func (s *Store) Users() ([]User, error) {
 	out := []User{}
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.Name, &u.Role, &u.SSO); err != nil {
+		if err := rows.Scan(&u.Name, &u.Role, &u.SSO, &u.Display); err != nil {
 			return nil, err
 		}
 		out = append(out, u)
@@ -296,12 +302,18 @@ func (s *Store) DeleteUser(name string) error {
 // UserSSO returns the provider account a user is linked to ("" for a
 // password account).
 func (s *Store) UserSSO(name string) (string, error) {
-	var key string
-	err := s.db.QueryRow(`SELECT sso FROM users WHERE name = ?`, name).Scan(&key)
-	if err == sql.ErrNoRows {
-		return "", nil
-	}
+	key, _, err := s.UserSSODisplay(name)
 	return key, err
+}
+
+// UserSSODisplay returns the provider account a user is linked to and the
+// full name the provider last sent for it.
+func (s *Store) UserSSODisplay(name string) (key, display string, err error) {
+	err = s.db.QueryRow(`SELECT sso, display FROM users WHERE name = ?`, name).Scan(&key, &display)
+	if err == sql.ErrNoRows {
+		return "", "", nil
+	}
+	return key, display, err
 }
 
 // SSOUser returns the user linked to a provider account, or "".
@@ -313,11 +325,13 @@ func (s *Store) SSOUser(key string) (name, role string, err error) {
 	return name, role, err
 }
 
-// PutSSOUser creates or updates an account linked to a provider account.
-// It has no password: the empty hash matches none.
-func (s *Store) PutSSOUser(name, role, key string) error {
-	_, err := s.db.Exec(`INSERT INTO users (name, pass_hash, role, sso) VALUES (?, '', ?, ?)
-		ON CONFLICT(name) DO UPDATE SET role = excluded.role WHERE users.sso = excluded.sso`, name, role, key)
+// PutSSOUser creates or updates an account linked to a provider account,
+// with the full name the provider sent. It has no password: the empty hash
+// matches none.
+func (s *Store) PutSSOUser(name, role, key, display string) error {
+	_, err := s.db.Exec(`INSERT INTO users (name, pass_hash, role, sso, display) VALUES (?, '', ?, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET role = excluded.role, display = excluded.display WHERE users.sso = excluded.sso`,
+		name, role, key, display)
 	return err
 }
 

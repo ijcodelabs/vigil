@@ -22,7 +22,8 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
   sessions ended by the provider's back-channel logout. The client secret
   is kept in the secret store. An admin account with a password of its own
   must exist and cannot be removed, so the provider is never the only way
-  in. [Single sign-on](docs/sso.md)
+  in. People are greeted by the full name the provider sends; `profile` and
+  `email` are always asked for. [Single sign-on](docs/sso.md)
 - **Rule calibration** (Alerts → Calibration): how every alert rule
   behaved over the last day, 7 or 30 days, from the `ALERTS` series:
   firings a day, short firings, what `for` kept quiet, share of time

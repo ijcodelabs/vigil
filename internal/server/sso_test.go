@@ -190,6 +190,39 @@ func TestSSO(t *testing.T) {
 	}
 }
 
+// A provider account is greeted by the full name the provider sends, kept
+// fresh at each sign-in, and profile and email are asked for even when the
+// setting names only the groups scope (else the account gets a made-up name).
+func TestSSODisplayName(t *testing.T) {
+	central, fake, nora := ssoSetup(t)
+	b, _ := json.Marshal(map[string]any{
+		"settings": map[string]any{"issuer": fake.URL, "client_id": "vigil", "label": "Example ID",
+			"scopes": []string{"groups"}, "groups_claim": "groups", "admin_groups": []string{"vigil-admins"}},
+		"secret_action": "none", "password": "longenough-pw"})
+	if code, msg, _ := nora.do("PUT", "/api/v1/sso", string(b)); code != 204 {
+		t.Fatalf("save: %d %s", code, msg)
+	}
+	ana, _, _ := ssoSignIn(t, central, fake, map[string]any{"sub": "u-ana", "preferred_username": "ana@example.com",
+		"name": "Ana\nExample ", "groups": []string{"vigil-admins"}})
+	if got := fake.LastScope(); got != "openid profile email groups" {
+		t.Errorf("scope: %q", got)
+	}
+	if m := me(t, ana); m == nil || m["user"] != "ana@example.com" || m["display"] != "Ana Example" {
+		t.Errorf("ana: %v", m)
+	}
+	ana2, _, _ := ssoSignIn(t, central, fake, map[string]any{"sub": "u-ana", "preferred_username": "ana@example.com",
+		"name": "Ana Renamed", "groups": []string{"vigil-admins"}})
+	if m := me(t, ana2); m == nil || m["user"] != "ana@example.com" || m["display"] != "Ana Renamed" {
+		t.Errorf("renamed: %v", m)
+	}
+	if _, body, _ := nora.do("GET", "/api/v1/users", ""); !strings.Contains(body, `"display":"Ana Renamed"`) {
+		t.Errorf("users: %s", body)
+	}
+	if m := me(t, nora); m == nil || m["display"] != nil {
+		t.Errorf("a password account has no display name: %v", m)
+	}
+}
+
 func TestSSOCallbackChecks(t *testing.T) {
 	central, fake, nora := ssoSetup(t)
 	if code, msg, _ := nora.do("PUT", "/api/v1/sso", ssoBody(fake.URL, nil, "longenough-pw")); code != 204 {

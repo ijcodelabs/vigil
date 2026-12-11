@@ -48,7 +48,7 @@ function SSODialog({ data, me, onClose, onSaved }) {
   const st = data.settings || {};
   const [f, setF] = useState({
     issuer: st.issuer || '', client_id: st.client_id || '', label: st.label || '',
-    scopes: st.scopes ? st.scopes.join(' ') : 'profile email', username_claim: st.username_claim || 'preferred_username',
+    scopes: (st.scopes || []).filter(x => x !== 'profile' && x !== 'email').join(' '), username_claim: st.username_claim || 'preferred_username',
     groups_claim: st.groups_claim || 'groups', admin_groups: list(st.admin_groups), viewer_groups: list(st.viewer_groups),
   });
   const [action, setAction] = useState(data.secret ? 'keep' : (data.store ? 'write' : 'none'));
@@ -104,7 +104,7 @@ function SSODialog({ data, me, onClose, onSaved }) {
         <input value=${f.viewer_groups} onInput=${set('viewer_groups')} spellcheck="false" /></div>
     </div>
     <details style="margin-bottom: 10px"><summary style="cursor: pointer">Scopes and claims</summary>
-      <div class="field"><label>Scopes <span class="muted">(besides openid; add the one that sends the groups)</span></label>
+      <div class="field"><label>Extra scopes <span class="muted">(openid, profile and email are always asked for; add the one that sends the groups)</span></label>
         <input value=${f.scopes} onInput=${set('scopes')} spellcheck="false" /></div>
       <div class="row" style="gap: 12px; align-items: flex-start">
         <div class="field" style="flex: 1"><label>Groups claim</label><input value=${f.groups_claim} onInput=${set('groups_claim')} spellcheck="false" /></div>

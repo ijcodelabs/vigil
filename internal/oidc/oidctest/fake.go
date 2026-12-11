@@ -35,6 +35,8 @@ type Provider struct {
 	Edit func(map[string]any)
 	// Tokens counts token requests.
 	Tokens int
+	// Scope is the scope of the last authorization request.
+	Scope string
 }
 
 type grant struct {
@@ -81,6 +83,7 @@ func Start(clientID, clientSecret, redirectURI string) *Provider {
 		code := random()
 		p.mu.Lock()
 		p.codes[code] = grant{claims: p.Next, nonce: q.Get("nonce"), challenge: q.Get("code_challenge"), redirect: q.Get("redirect_uri")}
+		p.Scope = q.Get("scope")
 		p.mu.Unlock()
 		http.Redirect(w, r, p.RedirectURI+"?"+url.Values{"code": {code}, "state": {q.Get("state")}}.Encode(), http.StatusFound)
 	})
@@ -140,6 +143,13 @@ func (p *Provider) SignIn(claims map[string]any) {
 }
 
 // Rotate replaces the signing key, as a provider does from time to time.
+// LastScope returns the scope of the last authorization request.
+func (p *Provider) LastScope() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.Scope
+}
+
 func (p *Provider) Rotate(kid string) {
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	p.mu.Lock()
