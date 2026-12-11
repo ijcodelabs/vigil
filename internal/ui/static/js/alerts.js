@@ -8,6 +8,12 @@ import { BacktestDialog } from './backtest.js';
 const AM = '/alertmanager/api/v2';
 const fingerprint = labels => Object.entries(labels).sort().map(([k, v]) => k + '=' + v).join('\u0001');
 
+// anomalyWords says an anomaly block's options the way the alert form offers them.
+function anomalyWords(a) {
+  const dir = { up: 'higher', down: 'lower' }[a.direction] || 'higher or lower';
+  return `${dir} than the last ${a.weeks || 4} weeks by more than ${a.sensitivity || 3} spreads`;
+}
+
 export function Alerts({ route, admin }) {
   const tabs = [['active', 'Alerts'], ['rules', 'Rules'], ['silences', 'Silences'], ['maintenance', 'Maintenance'], ['checkins', 'Check-ins'], ['oncall', 'On-call'], ['status', 'Status page']];
   if (admin) tabs.push(['contacts', 'Contacts & routing']);
@@ -89,7 +95,11 @@ function Rules({ admin }) {
       <table><tbody>${g.rules.map(r => html`<tr>
         <td style="width: 110px">${state(r)}</td>
         <td><strong>${r.name}</strong>${r.duration > 0 && html`<span class="muted"> · for ${r.duration}s</span>`}
-          <div class="mono muted" style="overflow-wrap: anywhere">${r.query}</div>
+          ${r.anomaly ? html`<div class="muted">Unusual for the hour and weekday (${anomalyWords(r.anomaly)}):</div>
+            <div class="mono muted" style="overflow-wrap: anywhere">${r.anomaly.expr}</div>
+            <details><summary class="muted" style="cursor: pointer; font-size: 12px">The expression vigil runs</summary>
+              <div class="mono muted" style="overflow-wrap: anywhere; font-size: 12px">${r.query}</div></details>`
+          : html`<div class="mono muted" style="overflow-wrap: anywhere">${r.query}</div>`}
           ${r.lastError && html`<div class="error">${r.lastError}</div>`}</td>
         <td class="muted" style="white-space: nowrap; text-align: right">${r.health === 'unknown' ? '' : 'checked ' + ago(r.lastEvaluation)}
           ${r.type === 'alerting' && g.type === 'metrics' && html`<div style="margin-top: 4px"><button class="small" title="How often it would have fired over the last days" onClick=${() => setBacktest({ rule: r, interval: g.interval })}>Backtest</button></div>`}</td>

@@ -616,9 +616,12 @@ type AlertStatus struct {
 }
 
 type RuleStatus struct {
-	Name           string            `json:"name"`
-	Type           string            `json:"type"` // alerting or recording
-	Query          string            `json:"query"`
+	Name  string `json:"name"`
+	Type  string `json:"type"` // alerting or recording
+	Query string `json:"query"`
+	// Anomaly is the rule's anomaly: block as written, when it has one;
+	// Query is then the expression made of it.
+	Anomaly        *Anomaly          `json:"anomaly,omitempty"`
 	Duration       float64           `json:"duration"`
 	KeepFiringFor  float64           `json:"keepFiringFor,omitempty"`
 	Labels         map[string]string `json:"labels,omitempty"`
@@ -650,7 +653,7 @@ func (m *Manager) Status() []GroupStatus {
 				Interval: rs.group.interval().Seconds(), Rules: []RuleStatus{}})
 		}
 		rs.mu.Lock()
-		st := RuleStatus{Name: rs.rule.name(), Type: "recording", Query: rs.rule.Expr, Labels: rs.rule.Labels,
+		st := RuleStatus{Name: rs.rule.name(), Type: "recording", Query: rs.rule.Expr, Anomaly: rs.rule.Anomaly, Labels: rs.rule.Labels,
 			Health: rs.health, LastError: rs.lastErr, LastEvaluation: rs.lastEval, EvaluationTime: rs.evalTook.Seconds()}
 		if rs.rule.Alert != "" {
 			st.Type, st.State = "alerting", "inactive"
