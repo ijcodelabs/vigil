@@ -32,7 +32,7 @@ function Row({ r, label }) {
   const pct = v => (v == null ? '–' : v.toFixed(v > 0 && v < 1 ? 2 : 1) + '%');
   const rate = v => (v == null ? '–' : fmtUnit(v, 'ops/s'));
   return html`<tr>
-    <td class="mono">${label || r.name}${r.kind && r.kind !== 'server' && html` <span class="muted">${r.kind}</span>`}</td>
+    <td class="mono" style="white-space: nowrap">${label || r.name}${r.kind && r.kind !== 'server' && html` <span class="muted">${r.kind}</span>`}</td>
     <td class="num">${fmtNum(Math.round(A.requests || 0))} → ${fmtNum(Math.round(B.requests || 0))}</td>
     <${Pair} a=${A.rate} b=${B.rate} fmt=${rate} />
     <${Pair} a=${A.error_pct} b=${B.error_pct} fmt=${pct} verdict=${r.errors} />
@@ -41,7 +41,7 @@ function Row({ r, label }) {
     <td title=${r.why || ''}>${r.verdict === 'not enough data'
       ? html`<span class="muted">too few requests</span>`
       : html`<${Badge} kind=${VERDICT[r.verdict] || 'off'}>${r.verdict}<//>`}
-      ${r.why && r.verdict !== 'not enough data' && html` <span class="muted">${r.why}</span>`}</td></tr>`;
+      </td></tr>`;
 }
 
 export function Releases({ name, range, win }) {
@@ -85,13 +85,13 @@ export function Releases({ name, range, win }) {
       </div>
       ${data.total && html`<div class="panel flush"><table>
         <thead><tr><th>Endpoint</th><th style="text-align: right">Requests</th><th style="text-align: right">Per second</th><th style="text-align: right">Failed</th>
-          <th style="text-align: right">Median</th><th style="text-align: right">95th percentile</th><th>Change</th></tr></thead>
+          <th style="text-align: right">Median</th><th style="text-align: right">95th percentile</th><th title="Hover a verdict for its reasons">Change</th></tr></thead>
         <tbody>
           <${Row} r=${data.total} label="All endpoints" />
           ${data.endpoints.map(r => html`<${Row} r=${r} />`)}
         </tbody></table></div>
         <p class="muted">Each version's numbers come only from its own requests, so versions running side by side compare fairly.
-          Per second is over the time each version was seen. Marked when the change is beyond noise; endpoints with fewer than
+          Per second is over the time each version was seen. Marked when the change is beyond noise; endpoints with fewer than${' '}
           ${data.min_requests} requests in either version get no verdict. <a href="/docs/apm#releases">How it is judged</a></p>`}`}
     ${data.limits.length > 0 && data.a && html`<details class="muted"><summary>Limits</summary><ul>${data.limits.map(l => html`<li>${l}</li>`)}</ul></details>`}
     ${!data.a && data.limits.length > 0 && html`<p class="muted">${data.limits.join('. ')}.</p>`}`;
