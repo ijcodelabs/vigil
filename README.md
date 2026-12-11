@@ -180,8 +180,10 @@ large fleets. Expect rough edges, and please say what you find.
   on a phone the pages are a row that scrolls sideways.
   [Home](docs/home.md#the-interface)
 - **Secrets from your OpenBao or Vault**: vigil logs in with an AppRole of
-  its own and reads the AI key from a KV mount, set up in the interface.
-  [Secrets](docs/secrets.md)
+  its own and reads the AI key and the alert contacts' tokens, webhook URLs
+  and passwords from a KV mount, set up in the interface; a contact's
+  secret moves there with one click and is read again every minute.
+  [Secrets](docs/secrets.md), [contacts](docs/alerts.md#secrets-from-the-secret-store)
 - **Email from vigil** through your SMTP relay, its password kept in
   OpenBao or Vault (typed on the page, vigil writes it there).
   [Email](docs/email.md)
@@ -207,7 +209,7 @@ pages under `/docs/` (the **Docs** link in the interface).
 | [Relays](docs/relay.md) | for agents that cannot reach the server |
 | [Sending from your own software](docs/agent-protocol.md) | enrol, metrics, logs, TLS for programs other than vigil-agent |
 | [Home](docs/home.md) | incidents, forecasts, AI explanations |
-| [Secrets](docs/secrets.md) | the AI key from your OpenBao or Vault |
+| [Secrets](docs/secrets.md) | the AI key and the contacts' secrets from your OpenBao or Vault |
 | [Email](docs/email.md) | the SMTP relay vigil sends its own mail through |
 | [Explore](docs/explore.md) | PromQL and LogsQL with examples, saved queries |
 | [Dashboards](docs/dashboards.md) | panels, variables, editing |

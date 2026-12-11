@@ -16,6 +16,18 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Alert contacts' secrets from the secret store.** Any secret field of a
+  contact (a Telegram `bot_token`, a webhook `url`, an SMTP
+  `auth_password`, …) can name a secret in your OpenBao or Vault:
+  `bot_token_secret: alerts/telegram#bot_token`. Only the name is saved;
+  the value is read into memory, read again every minute (a rotated token
+  is in use within a minute) and kept when the store goes down. Alerts →
+  Contacts & routing → **Secrets in contacts** lists every secret field and
+  moves one into the store (also out of the config's history), types a new
+  value or chooses an existing secret, each with your password. New
+  built-in alerts `ContactSecretUnreadable` and `ContactLeftOut`;
+  `GET`/`PUT /api/v1/alerting/secrets`. Contacts written in keep working
+  unchanged.
 - **Rule backtest.** How often a metric alert rule would have fired over
   the last 1, 3 or 7 days, replayed with the same `for` and
   `keep_firing_for` as live: firings, how long, the highest value, and how

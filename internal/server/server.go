@@ -72,8 +72,9 @@ type Server struct {
 	metrics  *url.URL
 	history  *url.URL // nil: no long-term store (history.go)
 	logs     *url.URL
-	traces   *url.URL // nil: no trace store
-	vault    vault    // the secret store set up in the interface (secrets.go)
+	traces   *url.URL       // nil: no trace store
+	vault    vault          // the secret store set up in the interface (secrets.go)
+	cs       contactSecrets // the contacts' secrets read from the store (contactsecrets.go)
 	am       *alerting.Alertmanager
 	maintMu  sync.Mutex // one syncMaintenance at a time
 	ignoreMu sync.Mutex // one syncIgnores at a time
@@ -324,6 +325,7 @@ func (s *Server) Handler() http.Handler {
 	s.deliveryRoutes(mux)
 	s.agentSessionRoutes(mux)
 	s.contactRoutes(mux)
+	s.contactSecretRoutes(mux)
 	s.verifyRoutes(mux)
 	s.spanCostRoutes(mux)
 	s.markerRoutes(mux)

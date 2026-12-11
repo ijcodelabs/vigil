@@ -22,3 +22,5 @@ func (s *Server) SetTelegramAPI(url string) { s.telegramAPI = url }
 func (s *Server) AskEscalation(incidentKey, by string, at time.Time) error {
 	return s.store.RequestEscalation(incidentKey, by, at)
 }
+
+func (s *Server) RefreshContacts(ctx context.Context) { s.refreshContacts(ctx) }

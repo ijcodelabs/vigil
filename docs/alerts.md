@@ -158,6 +158,8 @@ The group **builtin** always runs:
 | `AgentDroppingData` | an agent had to drop data it could not send or was not allowed to |
 | `SecretStoreDown` | the secret store set up under [Secrets](secrets.md) has not answered for five minutes (sealed, down, or vigil's login refused); vigil goes on with the values it read last |
 | `SecretStoreLoginExpiring` | vigil's token for the secret store cannot be renewed and expires within three days |
+| `ContactSecretUnreadable` | for ten minutes, a secret a contact names (`bot_token_secret: …`) could not be read while the store answers (deleted, moved, not allowed); the value read last is in use |
+| `ContactLeftOut` | a contact's integration is not in use because its secret has not been read since the server started (see [Secrets from the secret store](#secrets-from-the-secret-store)) |
 | `NotificationsFailing` | a contact's sends (one Telegram, one webhook, …) failed in the last 15 minutes and none succeeded; sent to the contacts that still work |
 | `NotificationCheckFailing` | the scheduled delivery check of a contact (see [Checked on a schedule](#checked-on-a-schedule)) failed twice in a row |
 | `CheckinMissed` | a job with a [check-in](#check-ins-jobs-that-report-when-they-finish) has not finished on time (its severity is the check-in's own) |
@@ -263,7 +265,9 @@ the editor has that a version does not, and the reverse; **Put vN back
 into the editor** loads it, and **Save** then uses it, checked like any
 other save, so a version that no longer passes the checks is refused with
 the reason. The history of contacts & routing holds webhook addresses and
-passwords as written, so like the config itself only admins can read it.
+passwords as written (but not the values of
+[secrets from the store](#secrets-from-the-secret-store)), so like the
+config itself only admins can read it.
 
 ## Who is told: contacts and routing
 
@@ -303,9 +307,88 @@ is a fuller example.
 > On a new server the only contact is a placeholder called `none`: alerts
 > are evaluated and shown, but nobody is notified until you add a receiver.
 
-Passwords and webhook URLs in this configuration are stored on the server
-as written. To keep a secret out of it, use the `_file` form most receivers
-have and put the secret in a file only the server can read:
+Passwords and webhook URLs written in this configuration are stored on
+the server as written (in the database and in the config's
+[history](#history-going-back-to-an-earlier-version)). To keep a secret
+out of it there are two ways.
+
+### Secrets from the secret store
+
+With a [secret store](secrets.md) set up, any secret field of a contact
+(`bot_token`, a webhook `url`, `api_url`, `auth_password`,
+`routing_key`, `http_config`'s `password` or `credentials`, …) can name a
+secret there instead of holding it: add `_secret` to the field's name and
+give the secret's path under the mount and the field in it, as
+`path#field`:
+
+```yaml
+receivers:
+  - name: telegram
+    telegram_configs:
+      - bot_token_secret: alerts/telegram#bot_token
+        chat_id: -1001234567890
+  - name: oncall
+    webhook_configs:
+      - url_secret: alerts/oncall#webhook_url
+```
+
+Only the name is saved. vigil reads the value when the configuration is
+applied, keeps it in memory, and puts it into the copy it gives the
+alerting engine; nothing is written to a file. Which fields are secret is
+Alertmanager's own list (a Telegram `api_url` is not, a Slack `api_url`
+is); a `_secret` field next to the same field or its `_file` is refused.
+
+**Secrets in contacts** (on the same tab) lists every secret field of the
+saved configuration: whether it is written in or comes from the store,
+and, for the store, whether the secret is there, its version and its last
+four characters. Never the value. Per field:
+
+- **Move to the store…** writes the value that is written in into the
+  store (by default `alerts/<contact>`, field `<integration>_<field>`, such
+  as `telegram_bot_token`), changes only that line of the configuration to
+  the `_secret` form, saves it as a new version and applies it. The value
+  is also taken out of the config's saved versions (replaced with
+  `<moved to the secret store: …>`), unless the configuration still holds
+  it elsewhere.
+- **Type a new value** writes a value you type into the store, for a field
+  that is written in or one that already comes from the store (to rotate
+  a token).
+- **Choose** points the field at a secret that is already in the store; it
+  must be there and readable.
+
+Each change asks for your password again (or the admin token, if you
+signed in with it), and needs a login for the store that may write there
+(read is enough for **Choose**). Contacts that are written in keep working
+as before; nothing is moved unless you ask.
+
+How it behaves:
+
+- **Saving** a configuration (in the editor, by upload or by putting back
+  a version) reads every secret it names fresh; one that is not there or
+  cannot be read is refused with the reason, and the running configuration
+  stays. So do **Send test** and **Who would be told** on unsaved text.
+- **Every minute** the secrets are read again; when one changed (a rotated
+  token), the configuration is applied again, so a new value is in use
+  within a minute without a restart. A value that makes the configuration
+  invalid (a URL that does not parse) is not applied; the running one stays
+  and the server log says why.
+- **When the store does not answer**, the values read last stay in use and
+  `SecretStoreDown` fires. When the store answers but a secret is gone or
+  not allowed, the last value stays in use and `ContactSecretUnreadable`
+  fires.
+- **After a restart while the store is down** there is no value to use
+  (values are never kept on disk). The server starts anyway, without the
+  integrations whose secret is missing; the other contacts work, the page
+  shows the field as *not in use*, and `ContactLeftOut` fires. Once the
+  store answers, they are put back within a minute, and alerts still
+  firing then reach them at their next group interval.
+- The secret store cannot be removed while the configuration names
+  secrets in it.
+
+### Secrets in files
+
+Without a secret store, use the `_file` form most receivers have and put
+the secret in a file only the server can read:
 
 ```yaml
 receivers:

@@ -1,5 +1,5 @@
 // Package secrets reads the secrets vigil uses (a language model's API key,
-// later the receivers' tokens) from a secret store: OpenBao, or Vault, which
+// the SMTP password, the alerting contacts' tokens) from a secret store: OpenBao, or Vault, which
 // speaks the same API. vigil logs in with an AppRole or a token of its own,
 // keeps that login fresh, reads KV secrets, and keeps the values in memory
 // only, re-reading them every few minutes. When the store cannot be reached
@@ -375,6 +375,21 @@ func (o *OpenBao) Get(ctx context.Context, ref Ref) (string, error) {
 		if ok {
 			return c.value, nil // the last good value
 		}
+		return "", err
+	}
+	o.cache[ref] = cached{v, version, o.now()}
+	return v, nil
+}
+
+// Read reads a value fresh from the store, past the cache, and keeps it as
+// the last good value. Unlike Get it fails when the store does: the caller
+// decides whether an earlier value will do (the alerting contacts keep
+// theirs, and are re-applied only when a value really changed).
+func (o *OpenBao) Read(ctx context.Context, ref Ref) (string, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	v, version, err := o.fetch(ctx, ref)
+	if err != nil {
 		return "", err
 	}
 	o.cache[ref] = cached{v, version, o.now()}

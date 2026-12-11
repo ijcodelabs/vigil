@@ -38,8 +38,8 @@ func (s *Server) handleAlertingTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Config != "" {
-		if err := alerting.Validate(in.Config); err != nil {
-			http.Error(w, "invalid alerting config: "+err.Error(), http.StatusBadRequest)
+		var ok bool
+		if in.Config, ok = s.unsavedContacts(w, r, in.Config); !ok {
 			return
 		}
 	}
@@ -79,10 +79,37 @@ func (s *Server) handleAlertingRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "labels: give at least one, such as alertname", http.StatusBadRequest)
 		return
 	}
+	if in.Config != "" {
+		var ok bool
+		if in.Config, ok = s.unsavedContacts(w, r, in.Config); !ok {
+			return
+		}
+	}
 	res, err := s.am.Route(r.Context(), in.Config, in.Labels)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	writeJSON(w, res)
+}
+
+// unsavedContacts puts the values of the secrets an unsaved configuration
+// names into it, for a test or a dry run; nothing is kept but the values
+// read, in memory.
+func (s *Server) unsavedContacts(w http.ResponseWriter, r *http.Request, text string) (string, bool) {
+	resolved, missing, used, err := s.resolveContacts(r.Context(), text, false)
+	if err == nil && len(missing) > 0 {
+		err = s.unreadable(missing)
+		if s.contactStore() == nil {
+			err = errNoStore
+		}
+	}
+	if err == nil {
+		err = hideValues(alerting.Validate(resolved), used)
+	}
+	if err != nil {
+		http.Error(w, "invalid alerting config: "+err.Error(), http.StatusBadRequest)
+		return "", false
+	}
+	return resolved, true
 }

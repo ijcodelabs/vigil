@@ -57,7 +57,9 @@ API) and `GET` `POST /api/v1/traces/query` (LogsQL over spans); see
 | `POST /api/v1/rules/backtest` | `{"expr", "for"?, "keep_firing_for"?, "interval"?, "hours"?}`: how often a metric alert rule would have fired over the last `hours` (1 to 168, default 72), one evaluation per `interval` (default `1m`): `firings` (labels, `pending`, `started`, `ended`, `lasted_seconds`, `peak`; newest first, at most 200), `total`, `alerts`, `blips` (met but not for `for`), `firing_seconds`, `firing_now`, `evaluations`, `step_seconds`, `coarse`, `series`; nothing is saved; viewer |
 | `GET /api/v1/rules/builtin` | the rules that come with vigil (YAML), as they are in the running version |
 | `GET /api/v1/alerts` | pending and firing alerts |
-| `GET` `PUT /api/v1/alerting/config` | the Alertmanager configuration (YAML); admin only |
+| `GET` `PUT /api/v1/alerting/config` | the Alertmanager configuration (YAML); admin only. A field written `<field>_secret: path#field` names a secret in the secret store; a save whose secrets cannot all be read is refused (400; 409 with no store set up) |
+| `GET /api/v1/alerting/secrets` | every secret field of the saved configuration, never a value: `location` (e.g. `receivers/0/telegram_configs/0/bot_token`), `receiver`, `integration`, `index`, `field`, `line`, `ref` (`{path, field}` when it comes from the store), `status` (found, version, last four characters, error; read fresh), `left_out` (not in use for want of a value), `read_error`, `suggested` (where Move would put it); plus `store`, `mount` and `digest` (of the configuration's text); admin only |
+| `PUT /api/v1/alerting/secrets` | `{"location", "action", "value"?, "ref"?, "digest", "password"}`: `move` the value written in into the store at `ref` (default: `suggested`), `write` `value` there, or `choose` a secret already there; the configuration's line becomes `<field>_secret: path#field`, is saved as a new version and applied, and a moved value is taken out of the saved versions. Needs the signed-in person's password (or the admin token); 409 when `digest` is not the saved text's (it changed) or no store is set up; answers `{"ref", "versions_scrubbed"}`; admin only |
 | `GET /api/v1/incidents/{id}/causes` | likely causes of an incident from vigil's own patterns, strongest first, each with what points to it and the check that settles it; viewer |
 | `GET /api/v1/sessions/live` | the AI coding sessions of the last 12 hours and their state now (working, waiting, idle, quiet, ended), from the Claude Code hook's lines; viewer |
 | `GET /api/v1/alerting/deliveries` | every integration of the contacts in use and how it did since the server started: sent, failed, last success, last error (addresses cut to their host), and `check`, the scheduled delivery check (state, method, last check, last proof, next check message); admin only |
@@ -280,7 +282,7 @@ Names that may hold a certificate from the server's authority (APM,
 | `GET /api/v1/secrets` | the secret store (never its secret_id or token), its health, and where each secret vigil uses comes from, with whether it is there (never the value); admin only |
 | `POST /api/v1/secrets/store/test` | `{"store": {…}, "credential": "…"}`: log in and report what the login may do, without saving |
 | `PUT /api/v1/secrets/store` | the same plus `"password"` (yours, or the admin token): test and save. An empty credential keeps the saved one only for the same address and login |
-| `POST /api/v1/secrets/store/remove` | `{"password": "…"}` |
+| `POST /api/v1/secrets/store/remove` | `{"password": "…"}`; 409 while the alerting contacts name secrets in the store |
 | `GET /api/v1/secrets/store/list?prefix=` | secret names under the mount |
 | `PUT /api/v1/secrets/uses/{name}` | `{"path": "anthropic", "field": "api_key"}`; `name` is `ai_api_key` or `smtp_password` or `telegram_bot_token` |
 | `POST /api/v1/secrets/uses/{name}/test` | read it again, and for the AI key ask the provider whether it accepts it |

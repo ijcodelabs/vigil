@@ -4,6 +4,7 @@ import { Maintenance } from './maintenance.js';
 import { StatusPage } from './statuspage.js';
 import { Oncall } from './oncall.js';
 import { BacktestDialog } from './backtest.js';
+import { ContactSecrets } from './contactsecrets.js';
 
 const AM = '/alertmanager/api/v2';
 const fingerprint = labels => Object.entries(labels).sort().map(([k, v]) => k + '=' + v).join('\u0001');
@@ -343,6 +344,7 @@ function ProofCell({ c }) {
 function Contacts() {
   const { data: receivers, error, reload } = useLoad(() => api(AM + '/receivers'));
   const [editing, setEditing] = useState(false);
+  const [version, setVersion] = useState(0); // bumped by a save, so the secrets list reads again
   return html`
     <div class="row" style="margin-bottom: 14px">
       <span class="muted">Who is told about which alert. This is Alertmanager's configuration format.</span><span class="spacer"></span>
@@ -355,14 +357,15 @@ function Contacts() {
         <p class="muted" style="margin-bottom: 0">Only the placeholder contact exists, so no notifications are sent yet.</p>`}
     </div>
     <${Deliveries} />
+    <${ContactSecrets} version=${version} onChanged=${reload} />
     <div class="panel"><h2>Who would be told</h2>
       <p class="muted" style="margin-top: 0">The labels of an alert, and the routing in use: which contacts it reaches, how it is grouped, and a test for each.</p>
       <${RouteCheck} /></div>
     ${editing && html`<${YamlEditor} title="Contacts & routing"
-      help="Routes, receivers (email, Slack, webhook, PagerDuty, …), inhibit rules and time intervals. Passwords and webhook URLs in here are stored on the server as written."
+      help="Routes, receivers (email, Slack, webhook, PagerDuty, …), inhibit rules and time intervals. Passwords and webhook URLs written in here are stored on the server as written; to read one from the secret store instead, write the field with _secret added and the secret's path#field (bot_token_secret: alerts/telegram#bot_token), or use Move to the store under Secrets in contacts."
       load=${() => api('/api/v1/alerting/config')} save=${text => api('/api/v1/alerting/config', { method: 'PUT', body: text })}
       history="/api/v1/alerting/config/versions"
       tools=${text => html`<details style="margin-top: 10px"><summary class="muted" style="cursor: pointer">Try this text before saving: who would be told, and a test message</summary>
         <div style="margin-top: 8px"><${RouteCheck} config=${text} /></div></details>`}
-      onClose=${saved => { setEditing(false); if (saved) reload(); }} />`}`;
+      onClose=${saved => { setEditing(false); if (saved) { reload(); setVersion(v => v + 1); } }} />`}`;
 }

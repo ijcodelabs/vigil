@@ -805,8 +805,9 @@ Steps 2 and 3 of the Foundations build order in direction.md.
   provider accepted; sealed: reported down with OpenBao's reason, the key
   still served from memory; after a restart while sealed the key is
   missing (documented); unsealed: recovered by itself.
-- Not built: writing values from vigil, the receivers' tokens from the
-  store, a server audit log entry for the changes (only the server log).
+- Not built: writing values from vigil (since built for the SMTP password
+  and the contacts' secrets), the receivers' tokens from the store (built
+  2026-12-11, see below), a server audit log entry for the changes (only the server log).
 - On the trial since 2026-10-25: the key is read from an OpenBao that was
   already there, over a network shared with vigil's server only; Explain on
   a log line ran there against the real API (about 3,200 tokens, 2.5 cents,
@@ -2005,6 +2006,55 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
   silences, maintenance windows and ignores in the replay.
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
+
+## Alert contacts' secrets from the secret store (built 2026-12-11, branch alerts/contact-secrets)
+
+Steps 3-5 of "Contacts: secrets from the store, tests, history" in
+direction.md, in one change.
+- Syntax: any field Alertmanager types as secret (`Secret`, `SecretURL`,
+  `SecretTemplateURL`, found by reflection over `config.Config`, so per
+  struct: a Slack `api_url` is secret, a Telegram one is not) can be
+  written `<field>_secret: path#field`. `internal/alerting/secretrefs.go`:
+  `SecretFields` (location such as `receivers/0/telegram_configs/0/bot_token`,
+  receiver, integration, index, line, ref), `Resolve` (values into a
+  yaml.v3 copy; an integration without a value is left out, a global field
+  dropped; text without references returned untouched), `SetSecretRef`
+  (edits only the one line, verified by reading the token back; block
+  scalars, tags and anchors refused).
+- Server (`contactsecrets.go`): values in memory only (`contactSecrets`);
+  `applyAlerting` strict on save (fresh reads, refuses missing; 409 with no
+  store), lenient at start and in the reload. `startContacts`: a config
+  that does not build with what was read runs with all referencing
+  integrations left out rather than stopping the server. `refreshContacts`
+  from `vaultLoop` each minute: fresh `OpenBao.Read` (new, past the cache,
+  fails with the store), re-apply only when a value changed; a value that
+  breaks the config is not applied. Errors have the values replaced by
+  `<secret>`. Gauges `vigil_contact_secrets_unreadable` (store answered,
+  secret not given) and `vigil_contact_integrations_left_out`; built-in
+  alerts ContactSecretUnreadable and ContactLeftOut. Test and Who would be
+  told resolve unsaved text too. Store removal refused while referenced.
+- `GET/PUT /api/v1/alerting/secrets` (admin; PUT asks the password, takes
+  the config's digest): move / write / choose, default ref
+  `alerts/<receiver>#<integration>_<field>`; `Store.SaveDocumentScrubbed`
+  replaces a moved value in every kept version (`secure_delete` on, WAL
+  truncated), unless the text still holds it elsewhere or it is under 8
+  characters.
+- UI: Alerts → Contacts & routing → Secrets in contacts (table, Move to
+  the store… / Change… dialog like Email's), YAML editor help mentions the
+  syntax.
+- Verified: unit tests (fields by type, resolve, left out, one-line edits,
+  refused forms), `OpenBao.Read`, a server test with a fake OpenBao and a
+  webhook sink (move, history and every data file without the value,
+  status shows `<secret>`, rotation, store down, restart while down,
+  write, choose, dangling refused, removal refused). By hand against a
+  local Vault dev server and the test VM's stores: move of a webhook URL
+  and a Telegram token, test sends with the store's values, rotation
+  picked up by the next tick, sealed + restart → both left out and the
+  gauge at 2, unsealed → put back within a minute. Not looked at in a
+  browser yet.
+- Not built: a form for common contacts (step 6), keeping values across a
+  restart while the store is down (by design), an audit log entry beyond
+  the server log, backups made before a move keep the value.
 
 ## Next
 
