@@ -83,6 +83,9 @@ large fleets. Expect rough edges, and please say what you find.
 - **Traces**: OpenTelemetry traces with request rate, errors, duration and
   Apdex per service, a page per service with its operations ranked by
   their share of its time, and a view of each trace.
+- **Traces**: OpenTelemetry traces with request rate, errors and duration
+  per service, a page per service, and a view of each trace. Releases
+  compares a service's versions endpoint by endpoint.
 - **Runtime events**: eBPF probes, security rules evaluated on the host
   (also on how each container was started: privileged, host namespaces,
   host paths or the runtime's socket mounted), probes for a container
@@ -91,6 +94,12 @@ large fleets. Expect rough edges, and please say what you find.
   for all of it and for changed system files, new root processes and shells
   in containers, and
   captures of what happened around a detection.
+- **Entities and verdicts on security incidents**: a rule names what its
+  alerts are about (an address, a user, a host, a file); incidents about
+  the same one are linked, and each has a page with its incidents, SSH
+  attempts, proxy refusals and runtime detections. A closed security
+  incident asks whether it was real, and each rule shows its false-alarm
+  rate.
 - **Working incidents**: declare one by hand, name who leads it, change its
   severity, post updates, a timeline with the changes made around it, and
   an "I'm on it" link in every alert message; a postmortem draft from the
@@ -140,6 +149,10 @@ large fleets. Expect rough edges, and please say what you find.
   [Alerts](docs/alerts.md#calibration-which-rules-need-a-look)
 - Alerts made from a query can compare with **the same time last week**,
   or fire when **data stops arriving**, for one series or all of it.
+- **Anomaly rules** without a threshold: fire when a value is unusual for
+  this hour and weekday, against the weeks before. **Composite rules**:
+  alerts made of other alerts (`DiskAlmostFull and not MaintenanceRunning`).
+  [Alerts](docs/alerts.md#anomaly-rules-unusual-for-this-hour-and-weekday)
 - Alertmanager inside for routing, contacts and silences, and a message to
   the contacts when someone silences an alert.
 - **Contacts you can check**: whether each one's messages get through and

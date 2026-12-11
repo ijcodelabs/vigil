@@ -36,6 +36,12 @@ type TraceOptions struct {
 
 const otherName = "(other)"
 
+// maxVersions bounds the versions of one service counted at a time. A
+// rollout has two or three; more than this means something writes a
+// build id or a commit per instance into service.version. Versions not
+// seen for an hour make room again, like the series themselves.
+const maxVersions = 8
+
 var (
 	spanKinds = map[tracepb.Span_SpanKind]string{
 		tracepb.Span_SPAN_KIND_SERVER: "server", tracepb.Span_SPAN_KIND_CLIENT: "client",
@@ -62,6 +68,9 @@ type traceState struct {
 	spans map[uint64]*spanSeries // by service, operation, kind, status
 	calls map[uint64]*spanSeries // by service, peer, status
 	names map[string]map[string]bool
+	// versions are the service.version values counted per service, with
+	// when each was last seen.
+	versions map[string]map[string]time.Time
 	// Calls to language models, from spans that follow OpenTelemetry's
 	// conventions for generative AI.
 	genai  map[uint64]*spanSeries // by service, provider, model, operation, status
@@ -191,6 +200,7 @@ func (r *Receiver) convertTraces(in *otlpwire.TraceRequest, now time.Time) *otlp
 		if service == "" {
 			service = "unknown"
 		}
+		version := r.trace.version(service, attr(rs.GetResource().GetAttributes(), "service.version"), now)
 		keptScopes := make([]*tracepb.ScopeSpans, 0, len(rs.GetScopeSpans()))
 		for _, ss := range rs.GetScopeSpans() {
 			kept := make([]*tracepb.Span, 0, len(ss.GetSpans()))
@@ -208,7 +218,7 @@ func (r *Receiver) convertTraces(in *otlpwire.TraceRequest, now time.Time) *otlp
 				if sp.GetStatus().GetCode() == tracepb.Status_STATUS_CODE_ERROR {
 					status = "error"
 				}
-				r.observe(service, sp.GetName(), kind, status, seconds, sp.GetAttributes(), now, opts.MaxNames)
+				r.observe(service, version, sp.GetName(), kind, status, seconds, sp.GetAttributes(), now, opts.MaxNames)
 				priced := false // a model call that reports its tokens: what it cost is kept with it
 				if !selfReporting[service] {
 					priced = r.observeGenAI(service, status, seconds, sp.GetAttributes(), now)
@@ -238,7 +248,35 @@ func (r *Receiver) convertTraces(in *otlpwire.TraceRequest, now time.Time) *otlp
 
 func newTraceState() *traceState {
 	return &traceState{spans: map[uint64]*spanSeries{}, calls: map[uint64]*spanSeries{}, names: map[string]map[string]bool{},
-		genai: map[uint64]*spanSeries{}, tokens: map[uint64]*spanSeries{}}
+		versions: map[string]map[string]time.Time{}, genai: map[uint64]*spanSeries{}, tokens: map[uint64]*spanSeries{}}
+}
+
+// version returns the label value for a service's service.version: the
+// version as given (cut to 60 characters), "" when there is none, or
+// "(other)" when the service already has maxVersions others in use.
+// Called with r.mu held.
+func (st *traceState) version(service, v string, now time.Time) string {
+	if v == "" {
+		return ""
+	}
+	v = truncate(v, 60)
+	seen := st.versions[service]
+	if seen == nil {
+		seen = map[string]time.Time{}
+		st.versions[service] = seen
+	}
+	if _, ok := seen[v]; !ok && len(seen) >= maxVersions {
+		for old, t := range seen {
+			if now.Sub(t) > time.Hour {
+				delete(seen, old)
+			}
+		}
+		if len(seen) >= maxVersions {
+			return otherName
+		}
+	}
+	seen[v] = now
+	return v
 }
 
 func (st *traceState) series(m map[uint64]*spanSeries, now time.Time, kv ...string) *spanSeries {
@@ -267,7 +305,7 @@ func (s *spanSeries) add(seconds float64) {
 }
 
 // observe counts one span. Called with r.mu held.
-func (r *Receiver) observe(service, name, kind, status string, seconds float64, attrs []*commonpb.KeyValue, now time.Time, maxNames int) {
+func (r *Receiver) observe(service, version, name, kind, status string, seconds float64, attrs []*commonpb.KeyValue, now time.Time, maxNames int) {
 	st := r.trace
 	if kind != "internal" {
 		// Operation names are meant to be few ("GET /orders/{id}"); an
@@ -288,7 +326,13 @@ func (r *Receiver) observe(service, name, kind, status string, seconds float64, 
 				names[name] = true
 			}
 		}
-		st.series(st.spans, now, "service", service, "span_name", name, "kind", kind, "status", status).add(seconds)
+		// The version is a label of these only: comparing releases needs
+		// each version's requests on their own, and nothing else does.
+		kv := []string{"service", service, "span_name", name, "kind", kind, "status", status}
+		if version != "" {
+			kv = append(kv, "service_version", version)
+		}
+		st.series(st.spans, now, kv...).add(seconds)
 	}
 	if kind == "client" || kind == "producer" {
 		peer := ""

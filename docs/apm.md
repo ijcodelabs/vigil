@@ -207,6 +207,47 @@ it: requests, share of failures, 95th percentile, and a verdict. The same
 answer comes from the API (`GET /api/v1/verify`, see [API](api.md)) for a
 script or an agent that just made the change.
 
+### Releases
+
+**Releases** on a service's page compares one version of the service
+with another, endpoint by endpoint. The version is the resource attribute
+`service.version` the service's SDK sends (for example
+`OTEL_RESOURCE_ATTRIBUTES=service.version=1.4.2`); the agent counts every
+span under its version, as the label `service_version`.
+
+- **Versions** lists those seen in the chosen time, newest first, with when
+  each was first and last seen, its requests and its share of failures.
+  No deploy time is needed or assumed: versions are ordered by when their
+  first request was seen, not by their names, so `1.10.0` after `1.9.0`
+  and a build id work as well as a version number. A version already
+  running when the time range starts shows "before this range"; two such
+  are ordered by which stopped first.
+- **Compare** puts the newest version against the one before it, or any
+  two you pick. For the whole service and for each endpoint (its server and
+  consumer spans): requests, requests per second, share of failed requests,
+  median and 95th percentile, in both versions, with the change.
+- Each version's numbers come only from its own spans, so a rolling or
+  canary deploy, where both run side by side, compares fairly. Per second
+  is over the time each version was seen, not the whole range.
+- A change is marked (red for worse, green for better) only when it is
+  beyond noise: both versions need at least 20 requests on the endpoint
+  ("too few requests" otherwise); failures must move by at least a
+  percentage point, at least double (or halve), and the difference must be
+  unlikely to be chance (a two-proportion test at about 95%); the median
+  must move by at least 25 ms and the 95th percentile by at least 50 ms,
+  and either by at least a quarter. Endpoints only one version has show as
+  `new` or `gone`. Worse endpoints are listed first.
+- Percentiles come from the agent's duration buckets (`le` 5 ms … 30 s),
+  so two values inside one bucket are estimates. Different load in the two
+  versions' times, or other changes, are not told apart.
+
+Spans without `service.version` are counted as before and belong to no
+version. The agent keeps at most 8 versions per service at a time; more
+(a build id or commit per instance) are counted as `(other)` and cannot be
+compared, until versions not seen for an hour make room. The same
+comparison comes from the API (`GET /api/v1/services/{name}/releases`, see
+[API](api.md)).
+
 A **trace** is one request as a waterfall: every span as a bar on a common
 time axis, nested under the span that started it, coloured by service,
 red where it failed. Click a span for what it recorded: attributes, the
@@ -268,7 +309,7 @@ Spans share the agent's and the server's byte allowance for logs
 
 | Metric | Meaning | Labels |
 |---|---|---|
-| `traces_spans_total` | spans seen | `service`, `span_name`, `kind` (server, client, producer, consumer), `status` (ok, error) |
+| `traces_spans_total` | spans seen | `service`, `span_name`, `kind` (server, client, producer, consumer), `status` (ok, error), and `service_version` when the resource has `service.version` |
 | `traces_span_duration_seconds_bucket`, `_sum`, `_count` | how long they took | the same, plus `le` |
 | `traces_service_calls_total` | calls a service made to something else | `service`, `peer`, `status` |
 | `traces_service_call_duration_seconds_sum`, `_count` | how long those took | `service`, `peer`, `status` |
@@ -276,7 +317,10 @@ Spans share the agent's and the server's byte allowance for logs
 Internal spans (work inside a service that is neither a request nor a call
 out) are stored but not counted. A service with more than 200 different
 operation names has the rest counted as `(other)`: operation names should
-be routes like `GET /orders/{id}`, not addresses with ids in them.
+be routes like `GET /orders/{id}`, not addresses with ids in them. The
+same holds for versions: `service_version` is the version string only (cut
+to 60 characters), at most 8 per service at a time, the rest `(other)`. A
+query that sums by `service`, `span_name` or `kind` is unchanged by it.
 
 Rules worth having:
 

@@ -2,6 +2,7 @@ import { html, useState, useEffect, useMemo, useRef, api, useLoad, setParams, Ba
 import { Chart, useRange, rangeParams, COLORS, parseLines, Attributes } from './explore.js';
 import { TimeRange } from './timerange.js';
 import { MapView } from './map.js';
+import { Releases } from './releases.js';
 
 // Services: what applications instrumented with OpenTelemetry report.
 // The numbers come from metrics the agents count from every span; the
@@ -442,6 +443,7 @@ function ServiceView({ name, params, admin }) {
             <td class="num">${c.errors > 0 ? html`<${Badge} kind=${c.errors >= 5 ? 'bad' : 'warn'}>${c.errors.toFixed(1)}%<//>` : '0%'}</td>
             <td class="num">${isFinite(c.avg) ? fmtUnit(c.avg, 'seconds') : '–'}</td></tr>`)}</tbody></table></div>
         ${data.callers.length > 0 && html`<p class="muted">Called by: ${data.callers.map((c, i) => html`${i > 0 && ', '}${svc(c.service)} (${fmtUnit(c.rate, 'ops/s')})`)}</p>`}`}`}
+    <${Releases} name=${name} range=${range} win=${win} />
     <h2 class="section">Traces</h2>
     <div class="row" style="margin-bottom: 10px">
       <label style="margin: 0"><input type="checkbox" checked=${errorsOnly} onChange=${e => setErrorsOnly(e.target.checked)} /> Failed only</label>

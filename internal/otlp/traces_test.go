@@ -7,15 +7,19 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 
 	coltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/ijcodelabs/vigil/internal/model"
+	"github.com/ijcodelabs/vigil/internal/otlpwire"
 )
 
 // kept is a span as it was passed on, with the service it belongs to.
@@ -223,7 +227,7 @@ func TestTraces(t *testing.T) {
 	r2.mu.Lock()
 	r2.trace = newTraceState()
 	for i := 0; i < 50; i++ {
-		r2.observe("api", "GET /user/"+string(rune('a'+i%26))+string(rune('a'+i/26)), "server", "ok", 0.01, nil, time.Now(), 5)
+		r2.observe("api", "", "GET /user/"+string(rune('a'+i%26))+string(rune('a'+i/26)), "server", "ok", 0.01, nil, time.Now(), 5)
 	}
 	r2.mu.Unlock()
 	names := map[string]bool{}
@@ -232,5 +236,71 @@ func TestTraces(t *testing.T) {
 	}
 	if len(names) != 6 || !names[otherName] {
 		t.Errorf("operation names: %v", names)
+	}
+}
+
+// TestSpanVersion: the resource's service.version becomes the label
+// service_version of the span metrics, each version counted on its own,
+// and a service cannot make more than maxVersions of them at a time.
+func TestSpanVersion(t *testing.T) {
+	r := &Receiver{Traces: TraceOptions{Sample: 0}}
+	now := time.Now()
+	send := func(service, version string, n int, at time.Time) {
+		attrs := []*commonpb.KeyValue{{Key: "service.name", Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: service}}}}
+		if version != "" {
+			attrs = append(attrs, &commonpb.KeyValue{Key: "service.version", Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: version}}})
+		}
+		var spans []*tracepb.Span
+		for i := 0; i < n; i++ {
+			spans = append(spans, &tracepb.Span{Name: "GET /cart", Kind: tracepb.Span_SPAN_KIND_SERVER, StartTimeUnixNano: 1, EndTimeUnixNano: 1 + 2e6})
+		}
+		r.convertTraces(&otlpwire.TraceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
+			Resource:   &resourcepb.Resource{Attributes: attrs},
+			ScopeSpans: []*tracepb.ScopeSpans{{Spans: spans}},
+		}}}, at)
+	}
+	send("shop-api", "1.4.2", 3, now)
+	send("shop-api", "1.5.0", 2, now)
+	send("shop-api", "", 1, now)
+	counts := map[string]float64{}
+	withLabel := 0
+	for _, s := range r.traceMetrics(now) {
+		if s.Name != "traces_spans_total" {
+			continue
+		}
+		v, ok := s.Labels["service_version"]
+		if ok {
+			withLabel++
+		}
+		counts[v] += s.Value
+	}
+	if counts["1.4.2"] != 3 || counts["1.5.0"] != 2 || counts[""] != 1 || withLabel != 2 {
+		t.Errorf("spans by version: %v (%d with the label; none for a span without a version)", counts, withLabel)
+	}
+
+	// A build id per instance does not make a series each.
+	for i := 0; i < 20; i++ {
+		send("batch", "build-"+strconv.Itoa(i), 1, now)
+	}
+	versions := map[string]bool{}
+	for _, s := range r.traceMetrics(now) {
+		if s.Name == "traces_spans_total" && s.Labels["service"] == "batch" {
+			versions[s.Labels["service_version"]] = true
+		}
+	}
+	if len(versions) != maxVersions+1 || !versions[otherName] {
+		t.Errorf("versions of batch: %d %v", len(versions), versions)
+	}
+	// An hour later the old ones make room again.
+	later := now.Add(2 * time.Hour)
+	send("batch", "build-new", 1, later)
+	versions = map[string]bool{}
+	for _, s := range r.traceMetrics(later) {
+		if s.Name == "traces_spans_total" && s.Labels["service"] == "batch" {
+			versions[s.Labels["service_version"]] = true
+		}
+	}
+	if len(versions) != 1 || !versions["build-new"] {
+		t.Errorf("versions of batch an hour later: %v", versions)
 	}
 }
