@@ -76,8 +76,9 @@ large fleets. Expect rough edges, and please say what you find.
   lines not worth keeping are dropped by a rule you preview first.
 - **Site checks**: HTTP, TCP, TLS and ping from any agent, with the time
   left on certificates and where the time of a request goes.
-- **Traces**: OpenTelemetry traces with request rate, errors and duration
-  per service, a page per service, and a view of each trace.
+- **Traces**: OpenTelemetry traces with request rate, errors, duration and
+  Apdex per service, a page per service with its operations ranked by
+  their share of its time, and a view of each trace.
 - **Runtime events**: eBPF probes, security rules evaluated on the host
   (also on how each container was started: privileged, host namespaces,
   host paths or the runtime's socket mounted), probes for a container

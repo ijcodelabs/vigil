@@ -80,8 +80,9 @@ API) and `GET` `POST /api/v1/traces/query` (LogsQL over spans); see
 | `GET /api/v1/ignores` | ignored alerts: `id`, `matchers`, `reason`, `author`, `created`, `active` |
 | `POST /api/v1/ignores` | ignore alerts until removed: `{"matchers": ["proxy=backend_archive"], "reason": "…"}`; admin only |
 | `DELETE /api/v1/ignores/{id}` | stop ignoring; ends the silence; admin only |
-| `GET /api/v1/service-info` | the owner fields of every service: `{"shop-api": {"owner", "runbook", "channel", "author", "updated"}}` |
-| `PUT /api/v1/service-info/{name}` | set a service's `owner`, `runbook` (an http(s) link) and `channel`; all empty removes them; admin only. Added to that service's alerts as `service_owner`, `runbook_url`, `chat_channel` |
+| `GET /api/v1/service-info` | the owner fields of every service: `{"shop-api": {"owner", "runbook", "channel", "apdex_ms", "author", "updated"}}` |
+| `PUT /api/v1/service-info/{name}` | set a service's `owner`, `runbook` (an http(s) link), `channel` and `apdex_ms` (its Apdex T, 1 to 7500; 0 or missing is the default, 500); all empty removes them; a PUT replaces all four; admin only. Added to that service's alerts as `service_owner`, `runbook_url`, `chat_channel` |
+| `GET /api/v1/apdex` | Apdex of every service over `start` to `end` (Unix seconds; default the last hour, 1 minute to 31 days): `{"services": {"shop-api": {"t_ms", "default_t", "requests", "satisfied", "tolerating", "frustrated", "score", "band", "interpolated"}}}`. `?service=shop-api` gives that service alone with `endpoints`: each request operation's `name`, `kind`, the same counts and score, `rate` (per second), `errors`, `average` (seconds), `time_spent` (seconds) and `impact` (its share of the service's request time, 0 to 1), sorted by impact. `score` is null without requests; `interpolated` is true when T or 4T lies between histogram bounds. See [Services](apm.md#apdex-and-impact) |
 | `GET /api/v1/incidents/{id}/postmortem` | the stored draft (`markdown`, `created`, `updated`, `author`, `model`); `?format=md` downloads it; 404 before the first draft |
 | `POST /api/v1/incidents/{id}/postmortem` | write a draft (again): `{"ai": true}` asks the AI provider, otherwise the facts are filled into the template; admin only |
 | `PUT /api/v1/incidents/{id}/postmortem` | save an edited draft: `{"markdown": "…"}`; admin only |

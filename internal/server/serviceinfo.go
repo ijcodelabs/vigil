@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -18,9 +19,12 @@ var serviceNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
 
 // ServiceInfo is one service's owner fields.
 type ServiceInfo struct {
-	Owner   string    `json:"owner,omitempty"`
-	Runbook string    `json:"runbook,omitempty"` // an http(s) URL
-	Channel string    `json:"channel,omitempty"` // a chat channel, as people write it
+	Owner   string `json:"owner,omitempty"`
+	Runbook string `json:"runbook,omitempty"` // an http(s) URL
+	Channel string `json:"channel,omitempty"` // a chat channel, as people write it
+	// ApdexMs is the service's Apdex threshold T in milliseconds; 0 means
+	// the default (apdexDefaultMs). See apdex.go.
+	ApdexMs int       `json:"apdex_ms,omitempty"`
 	Author  string    `json:"author,omitempty"`
 	Updated time.Time `json:"updated"`
 }
@@ -28,11 +32,16 @@ type ServiceInfo struct {
 func initServiceInfo(db *sql.DB) error {
 	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS service_info (name TEXT PRIMARY KEY, owner TEXT NOT NULL, runbook TEXT NOT NULL,
 		channel TEXT NOT NULL, author TEXT NOT NULL, updated INTEGER NOT NULL)`)
+	if err == nil {
+		if _, aerr := db.Exec(`ALTER TABLE service_info ADD COLUMN apdex_ms INTEGER NOT NULL DEFAULT 0`); aerr != nil && !strings.Contains(aerr.Error(), "duplicate column") {
+			err = aerr
+		}
+	}
 	return err
 }
 
 func (s *Store) ServiceInfos() (map[string]ServiceInfo, error) {
-	rows, err := s.db.Query(`SELECT name, owner, runbook, channel, author, updated FROM service_info`)
+	rows, err := s.db.Query(`SELECT name, owner, runbook, channel, apdex_ms, author, updated FROM service_info`)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +51,7 @@ func (s *Store) ServiceInfos() (map[string]ServiceInfo, error) {
 		var name string
 		var i ServiceInfo
 		var u int64
-		if err := rows.Scan(&name, &i.Owner, &i.Runbook, &i.Channel, &i.Author, &u); err != nil {
+		if err := rows.Scan(&name, &i.Owner, &i.Runbook, &i.Channel, &i.ApdexMs, &i.Author, &u); err != nil {
 			return nil, err
 		}
 		i.Updated = time.Unix(u, 0)
@@ -52,13 +61,13 @@ func (s *Store) ServiceInfos() (map[string]ServiceInfo, error) {
 }
 
 func (s *Store) PutServiceInfo(name string, i ServiceInfo) error {
-	if i.Owner == "" && i.Runbook == "" && i.Channel == "" {
+	if i.Owner == "" && i.Runbook == "" && i.Channel == "" && i.ApdexMs == 0 {
 		_, err := s.db.Exec(`DELETE FROM service_info WHERE name = ?`, name)
 		return err
 	}
-	_, err := s.db.Exec(`INSERT INTO service_info (name, owner, runbook, channel, author, updated) VALUES (?, ?, ?, ?, ?, ?)
+	_, err := s.db.Exec(`INSERT INTO service_info (name, owner, runbook, channel, apdex_ms, author, updated) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(name) DO UPDATE SET owner = excluded.owner, runbook = excluded.runbook, channel = excluded.channel,
-		author = excluded.author, updated = excluded.updated`, name, i.Owner, i.Runbook, i.Channel, i.Author, i.Updated.Unix())
+		apdex_ms = excluded.apdex_ms, author = excluded.author, updated = excluded.updated`, name, i.Owner, i.Runbook, i.Channel, i.ApdexMs, i.Author, i.Updated.Unix())
 	return err
 }
 
@@ -134,6 +143,10 @@ func (s *Server) serviceInfoRoutes(mux *http.ServeMux) {
 				http.Error(w, "the runbook is a link (https://…)", http.StatusBadRequest)
 				return
 			}
+		}
+		if in.ApdexMs < 0 || in.ApdexMs > apdexMaxMs {
+			http.Error(w, fmt.Sprintf("apdex_ms is 1 to %d (0 for the default, %d)", apdexMaxMs, apdexDefaultMs), http.StatusBadRequest)
+			return
 		}
 		in.Author, in.Updated = author(r), time.Now()
 		if err := s.store.PutServiceInfo(name, in); err != nil {

@@ -344,6 +344,7 @@ func (s *Server) Handler() http.Handler {
 	s.incidentWorkRoutes(mux)
 	s.postmortemRoutes(mux)
 	s.serviceInfoRoutes(mux)
+	s.apdexRoutes(mux)
 	s.ignoreRoutes(mux)
 	mux.Handle("GET /docs/", ui.DocsHandler())
 	mux.Handle("/", ui.Handler())
