@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -105,6 +106,7 @@ func (s *Server) alertingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/rules/config/alerts", s.admin(s.addAlert))
 	mux.HandleFunc("POST /api/v1/rules/backtest", s.viewer(s.handleBacktest))
 	mux.HandleFunc("GET /api/v1/rules/calibration", s.viewer(s.handleCalibration))
+	mux.HandleFunc("POST /api/v1/rules/anomaly", s.viewer(s.handleAnomalyExpr))
 	mux.HandleFunc("GET /api/v1/rules/builtin", s.viewer(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
 		io.WriteString(w, builtinRules)
@@ -256,6 +258,16 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request, text string) 
 	if err != nil {
 		http.Error(w, "invalid rules: "+err.Error(), http.StatusBadRequest)
 		return false
+	}
+	// Composite rules may name built-in and integration alerts, so the
+	// names are checked against everything that will run.
+	if slices.ContainsFunc(f.Groups, func(g rules.Group) bool { return g.Type == rules.TypeComposite }) {
+		full, _ := rules.Parse(text)
+		s.withServerRules(full)
+		if err := rules.CheckReferences(full); err != nil {
+			http.Error(w, "invalid rules: "+err.Error(), http.StatusBadRequest)
+			return false
+		}
 	}
 	if err := s.rules.Check(r.Context(), f); err != nil {
 		var qe *rules.QueryError

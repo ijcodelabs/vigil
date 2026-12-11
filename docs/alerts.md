@@ -78,6 +78,9 @@ Good to know:
   firings shorter than that step can be missed.
 - It reads what the metric store still has: nothing older than its
   retention, and nothing from before a metric existed.
+- Anomaly rules are backtested like any metric rule (the store has to
+  keep the weeks before the range too); composite rules are not
+  backtested.
 - Log rules are not backtested yet: their `_time:5m` window moves with
   each evaluation, which a range query over the log store does not give.
 - An expression that returns more than 2,000 series over the range is
@@ -133,6 +136,110 @@ every row it returns is an alert.
         for: 5m
 ```
 
+### Anomaly rules: unusual for this hour and weekday
+
+Some values have no good threshold: traffic that is high at noon and low
+at night, a queue that is always long on Monday mornings. An anomaly rule
+fires when a value is unusual for the same hour of the same weekday,
+compared with the weeks before. Write `anomaly:` in place of `expr:`:
+
+```yaml
+  - name: traffic
+    rules:
+      - alert: TrafficUnusual
+        anomaly:
+          expr: sum by (service) (rate(http_requests_total[10m]))
+          weeks: 4            # 2 to 12; default 4
+          sensitivity: 3      # how many spreads away is unusual; default 3
+          direction: both     # up, down or both (default)
+          min_spread: 5       # optional, in the metric's own unit
+          min_value: 1        # optional: ignore series below this, value and baseline both
+        for: 15m
+        annotations:
+          summary: '{{ $labels.service }} gets {{ $value | humanize }} requests/s, unusual for this time of the week'
+```
+
+For every series of `expr`, vigil takes its values at the same time of
+the week over the last `weeks` weeks (`offset 1w`, `2w`, …). Their median
+is the **baseline**, and the median distance from it (scaled to read like
+a standard deviation) is the **spread**. The rule fires while the value is
+more than `sensitivity` spreads from the baseline: above it with
+`direction: up`, below with `down`, either way with `both`. The median
+rather than the average, so one odd week (an incident, a holiday) does not
+move the baseline.
+
+- The spread is at least 5% of the baseline, and at least `min_spread`. A
+  series that was the same every week would otherwise have no spread, and
+  any change at all would be unusual. Set `min_spread` to the size of the
+  usual noise; a backtest shows quickly whether it is too low.
+- A series needs half of the weeks (at least two) before it can be
+  unusual: a new service is not an anomaly on its first day.
+- Smooth `expr`: a rate or `avg_over_time` over 5 or 10 minutes. One
+  sample is compared with one sample a week earlier.
+- The metric store has to keep `weeks` weeks (its retention); with 30
+  days, 4 weeks is the most.
+- `$value` is the series' value now.
+- The hour moves with summer time: for a week after the change, the
+  weeks before are an hour off.
+
+The rule is an ordinary metric rule underneath: the server turns
+`anomaly:` into a MetricsQL expression when it reads the file, and that is
+what **Alerts → Rules** shows, what runs and what **Backtest** replays.
+`POST /api/v1/rules/anomaly` gives the expression for a set of options.
+In Explore's alert form, tick **Alert when the value is unusual for the
+hour and weekday** to make one from the query on screen.
+
+### Composite rules: alerts made of other alerts
+
+A group with `type: composite` holds alerts whose expression combines
+other alerts' states, metric and log alerts alike, the built-in ones and
+other composites:
+
+```yaml
+  - name: combined
+    type: composite
+    interval: 30s
+    rules:
+      - alert: DiskFullOutsideMaintenance
+        expr: DiskAlmostFull and not on(agent) MaintenanceRunning
+        labels: {severity: critical}
+      - alert: ShopDegraded
+        expr: HighLatency and on(service) HighErrorRate
+        for: 5m
+      - alert: AnyQueueStuck
+        expr: QueueStuck or ConsumerDown
+```
+
+- A name stands for the alerts of that name that are **firing**. Pending
+  ones do not count: their own `for` has to pass first.
+- `A and B`: where an alert of A and one of B match. `A and not B`: the
+  alerts of A that no alert of B matches. `A or B`: every alert of either.
+  `and` binds tighter than `or`; use parentheses for anything else.
+  `not` only comes after `and`: on its own it would mean "every alert but
+  B", which has no labels to alert with.
+- Two alerts **match** when the labels both carry have the same values,
+  `severity` left out. `on(service)` matches on those labels only;
+  `ignoring(instance)` on the shared ones but those. Two alerts with no
+  labels in common always match: the composite then fires once while both
+  fire anywhere.
+- The composite's **labels**: with `and`, the labels the two have in
+  common (or those of `on(...)`); with `and not`, all of the first
+  alert's; with `or`, each alert's own (or only those of `on(...)`). Then
+  the group's and the rule's labels. `severity` never comes from the
+  alerts it combines: set it on the composite.
+- `for`, `keep_firing_for`, labels and annotations work as on any alert;
+  `$value` is 1.
+- The rule file is refused when a composite names an alert no rule
+  defines, or when composites name each other in a circle.
+- A composite reads the states as they are when it runs, so it can be one
+  of its group's intervals behind the alerts it combines. Composites in
+  the same group that name each other run in order, in the same round.
+- Composite rules are not backtested.
+
+This is not the same as Alertmanager's `inhibit_rules`, which keep an
+alert from being sent while another fires: a composite is an alert of its
+own, with its own name, routing and history.
+
 ### Recording rules
 
 `record:` instead of `alert:` stores a query's result as a new metric. In a
@@ -164,7 +271,8 @@ groups:
 
 | Field | Meaning |
 |---|---|
-| `expr` | the query |
+| `expr` | the query; in a `type: composite` group, other alerts combined ([composite rules](#composite-rules-alerts-made-of-other-alerts)) |
+| `anomaly` | instead of `expr`, in a metrics group: fire when the value is unusual for the hour and weekday ([anomaly rules](#anomaly-rules-unusual-for-this-hour-and-weekday)) |
 | `for` | how long it must hold before firing |
 | `keep_firing_for` | keep firing this long after it stops holding |
 | `labels` | added to the alert; routing matches on these |
