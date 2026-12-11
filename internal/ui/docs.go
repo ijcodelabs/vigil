@@ -35,6 +35,7 @@ var pages = []struct{ name, title string }{
 	{"portun", "Portun and Portun Jump"},
 	{"secrets", "Secrets"},
 	{"email", "Email"},
+	{"sso", "Single sign-on"},
 	{"dashboards", "Dashboards"},
 	{"alerts", "Alerts"},
 	{"slo", "Service level objectives"},

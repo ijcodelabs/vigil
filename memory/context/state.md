@@ -2006,6 +2006,28 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
 
+## Single sign-on (built 2026-12-11, branch auth/oidc)
+
+- `internal/oidc`: a generic OpenID Connect client (discovery cached an
+  hour, keys refetched for an unknown key id at most once a minute, code
+  flow with PKCE S256, ID token and back-channel logout token checks) on
+  `golang-jwt/jwt/v5`. `internal/oidc/oidctest` is a fake provider the
+  tests sign in through.
+- Server (`sso.go`): settings in the settings table (`sso`), the client
+  secret in the secret store (use `oidc_client_secret`). Users get an
+  `sso` column (issuer + subject) and sessions `sso_sid` and `created`.
+  The role is set from the groups claim at every sign-in; SSO sessions last
+  24 h. The callback answers with a page that moves on to `/`, because a
+  SameSite=Strict cookie set on a cross-site redirect is not sent with it.
+- Never the only way in: saving needs an admin with a password, sign-in
+  stops without one, and `lastAdmin` counts only password admins.
+  Changes asked of an SSO admin are confirmed by a sign-in in the last
+  10 minutes instead of a password.
+- Not built: RP-initiated logout, roles other than admin/viewer, provider
+  tokens for the API/CLI, roles granted for a time.
+- Tested against the fake provider only; no real provider registration
+  yet (the trial's provider has no client and no groups for vigil).
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes

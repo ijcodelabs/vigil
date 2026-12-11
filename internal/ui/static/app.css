@@ -225,6 +225,8 @@ td.lvl-bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 16%, t
 .login form { width: 100%; max-width: 340px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 26px; }
 .login .brand { padding: 0 0 18px; font-size: 19px; }
 .login button { width: 100%; margin-top: 6px; }
+.login .login-or { text-align: center; margin: 12px 0 6px; font-size: 12.5px; }
+.login a.btn.sso { display: block; width: 100%; text-align: center; box-sizing: border-box; }
 
 @media (max-width: 760px) {
   /* The bar stacked above the page, no grid: a grid sized the bar's row as

@@ -16,6 +16,14 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Single sign-on** through an OpenID Connect provider (Users → Single
+  sign-on): "Sign in with …" on the sign-in page, the authorization code
+  flow with PKCE, the role set from the provider's groups at every sign-in,
+  sessions ended by the provider's back-channel logout. The client secret
+  is kept in the secret store. An admin account with a password of its own
+  must exist and cannot be removed, so the provider is never the only way
+  in. [Single sign-on](docs/sso.md)
+
 - **Rule backtest.** How often a metric alert rule would have fired over
   the last 1, 3 or 7 days, replayed with the same `for` and
   `keep_firing_for` as live: firings, how long, the highest value, and how

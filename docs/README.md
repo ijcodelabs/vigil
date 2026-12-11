@@ -47,6 +47,7 @@ events and dashboards. It is a few static Go binaries: the **agent**
 | see at a glance what needs attention | [Home](home.md) |
 | show people whether your services work, publicly or internally | [Status page](alerts.md#status-page) |
 | keep the AI key in your OpenBao or Vault | [Secrets](secrets.md) |
+| let people sign in through your identity provider (OpenID Connect) | [Single sign-on](sso.md) |
 | send email from vigil (SMTP), its password in your OpenBao | [Email](email.md) |
 | be told when something is wrong | [Alerts](alerts.md) |
 | know who is on call, page them, escalate when nobody answers | [On-call](alerts.md#on-call-schedules) |

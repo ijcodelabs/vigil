@@ -74,6 +74,7 @@ type Server struct {
 	logs     *url.URL
 	traces   *url.URL // nil: no trace store
 	vault    vault    // the secret store set up in the interface (secrets.go)
+	sso      ssoState // single sign-on (sso.go)
 	am       *alerting.Alertmanager
 	maintMu  sync.Mutex // one syncMaintenance at a time
 	ignoreMu sync.Mutex // one syncIgnores at a time
@@ -266,6 +267,7 @@ func (s *Server) Handler() http.Handler {
 	s.logLineRoutes(mux)
 	s.secretRoutes(mux)
 	s.emailRoutes(mux)
+	s.ssoRoutes(mux)
 
 	s.historyRoutes(mux)
 

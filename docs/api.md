@@ -273,8 +273,11 @@ Names that may hold a certificate from the server's authority (APM,
 | `POST /api/v1/dashboards/{id}/update` | `{"action": "apply"}` (with `"copy": true` to keep the current one as `<id>-mine`), `"keep"` or `"restore"` |
 | `GET /api/v1/captures` | list, newest first |
 | `GET` `DELETE /api/v1/captures/{id}` | one capture (JSON) |
-| `GET /api/v1/users` | accounts (admin) |
-| `PUT` `DELETE /api/v1/users/{name}` | create or change (`{"password": "...", "role": "admin"}`), delete |
+| `GET /api/v1/users` | accounts (admin); `sso: true` for an account that signs in through the identity provider |
+| `PUT` `DELETE /api/v1/users/{name}` | create or change (`{"password": "...", "role": "admin"}`), delete. An account from single sign-on cannot be changed (409), only deleted |
+| `GET /api/v1/auth/methods` | public: `{"sso": {"label"}}` when single sign-on is set up, else `{"sso": null}` |
+| `GET` `PUT /api/v1/sso`; `POST /api/v1/sso/remove`, `/sso/test` | single sign-on settings (admin). `PUT`: `{"settings": {"issuer", "client_id", "label", "scopes", "username_claim", "groups_claim", "admin_groups", "viewer_groups"}, "secret_action": "keep\|write\|choose\|none", "value", "ref": {"path", "field"}, "password"}`; `test` takes the settings and reads the provider's discovery document. [Single sign-on](sso.md) |
+| `GET /auth/oidc/login`, `/auth/oidc/callback`; `POST /auth/oidc/backchannel-logout` | the browser's sign-in through the provider, and the provider's logout tokens |
 | `POST /api/v1/login`, `/logout`; `GET /api/v1/me`; `POST /api/v1/me/password` | sessions. `/me` answers with who you are, your role and the server's `version`. Signing in needs the header `X-Vigil-CSRF: 1`, like every changing request made with a session |
 | `GET /healthz` | `ok`, without signing in |
 | `GET /api/v1/secrets` | the secret store (never its secret_id or token), its health, and where each secret vigil uses comes from, with whether it is there (never the value); admin only |

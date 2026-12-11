@@ -9,6 +9,7 @@ import { Sessions } from './sessions.js';
 import { Home } from './home.js';
 import { Secrets } from './secrets.js';
 import { Email } from './email.js';
+import { SSO } from './sso.js';
 import { SLOs } from './slos.js';
 
 const pages = [
@@ -104,7 +105,7 @@ function App() {
         <div class="whoami"><strong>${me.user}</strong> <span class="muted">${me.role}</span></div>
         ${me.version && html`<div class="version muted" title="Version of the vigil server">vigil ${me.version}</div>`}
         <div class="sidebtns">
-          ${!me.bootstrap && html`<button class="small" title="Change password" onClick=${() => setDialog('password')}><span class="ic">${icon.key}</span><span class="lbl">Password</span></button>`}
+          ${!me.bootstrap && !me.sso && html`<button class="small" title="Change password" onClick=${() => setDialog('password')}><span class="ic">${icon.key}</span><span class="lbl">Password</span></button>`}
           <button class="small" title="Switch theme (dark / light / tempest)" onClick=${cycleTheme}><span class="ic">${icon.theme}</span><span class="lbl">Theme</span></button>
           <button class="small" title="Sign out" onClick=${logout}><span class="ic">${icon.signout}</span><span class="lbl">Sign out</span></button>
           <button class="small collapse-btn" title=${collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick=${toggleCollapsed}><span class="ic">${collapsed ? icon.expand : icon.collapse}</span><span class="lbl">Collapse</span></button>
@@ -138,6 +139,7 @@ try {
 function Login({ onDone }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const { data: methods } = useLoad(() => api('/api/v1/auth/methods'));
   const submit = async e => {
     e.preventDefault();
     setBusy(true); setError(null);
@@ -153,6 +155,8 @@ function Login({ onDone }) {
     <div class="field"><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required /></div>
     <${ErrorBox} error=${error} />
     <button class="primary" disabled=${busy}>Sign in</button>
+    ${methods?.sso && html`<div class="login-or muted">or</div>
+      <a class="btn sso" href="/auth/oidc/login">Sign in with ${methods.sso.label}</a>`}
     <p class="muted" style="margin: 14px 0 0; font-size: 12.5px">On a new server, sign in as <code>admin</code> with the admin token.</p>
   </form></div>`;
 }
@@ -207,12 +211,14 @@ function Users({ me, onAccountsChanged }) {
     <div class="panel flush">${users && users.length ? html`<table>
       <thead><tr><th>User</th><th>Role</th><th></th></tr></thead>
       <tbody>${users.map(u => html`<tr>
-        <td>${u.name} ${u.name === me.user && html`<span class="muted">(you)</span>`}</td>
+        <td>${u.name} ${u.name === me.user && html`<span class="muted">(you)</span>`}
+          ${u.sso && html` <span class="muted" title="Signs in through the identity provider; its role comes from the provider's groups">· single sign-on</span>`}</td>
         <td><${Badge} kind=${u.role === 'admin' ? 'info' : 'off'}>${u.role}<//></td>
-        <td style="text-align: right"><button class="small" onClick=${() => { setFormError(null); setEdit(u); }}>Edit</button>${' '}
+        <td style="text-align: right">${!u.sso && html`<button class="small" onClick=${() => { setFormError(null); setEdit(u); }}>Edit</button>`}${' '}
           <button class="small danger" onClick=${() => remove(u.name)}>Delete</button></td>
       </tr>`)}</tbody></table>` : html`<div class="empty">No user accounts.</div>`}</div>
     <p class="muted">Admins can change rules, contacts, silences, agents and users. Viewers can look at everything except contact settings.</p>
+    <${SSO} me=${me} onChanged=${reload} />
     <${Tokens} />
     <${EvidenceGrants} />
     ${edit && html`<${Dialog} title=${edit.isNew ? 'Add user' : 'Edit ' + edit.name} onClose=${() => setEdit(null)}><form onSubmit=${save}>

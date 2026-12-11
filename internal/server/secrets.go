@@ -43,6 +43,7 @@ var secretUses = []secretUse{
 	{"ai_api_key", "AI provider key", "Explain on the Home page and in Explore"},
 	{"smtp_password", "SMTP password", "Email from vigil (Settings > Email)"},
 	{"telegram_bot_token", "Telegram bot token", "On-call pages to Telegram (Alerts > On-call)"},
+	{"oidc_client_secret", "Single sign-on client secret", "Sign-in through an identity provider (Users > Single sign-on)"},
 }
 
 type vault struct {
@@ -175,6 +176,14 @@ func (s *Server) confirmPassword(w http.ResponseWriter, r *http.Request, passwor
 	ok := false
 	if p.Bootstrap || p.User == "admin-token" { // signed in with the admin token: it is the password
 		ok = sameToken(password, s.cfg.AdminToken)
+	} else if p.SSO {
+		// No password in vigil: a fresh sign-in at the provider stands in
+		// for it.
+		if at, err := s.store.SessionCreated(p.session); err == nil && !at.IsZero() && time.Since(at) < ssoConfirmWindow {
+			return true
+		}
+		http.Error(w, "your account signs in through single sign-on: sign out, sign in again, and repeat this within 10 minutes", http.StatusForbidden)
+		return false
 	} else if hash, _, found, err := s.store.UserAuth(p.User); err == nil && found {
 		ok = bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 	}
