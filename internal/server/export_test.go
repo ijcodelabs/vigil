@@ -22,3 +22,6 @@ func (s *Server) SetTelegramAPI(url string) { s.telegramAPI = url }
 func (s *Server) AskEscalation(incidentKey, by string, at time.Time) error {
 	return s.store.RequestEscalation(incidentKey, by, at)
 }
+
+// SetTailTiming shortens the live tail's keep-alive and lifetime.
+func SetTailTiming(keepAlive, life time.Duration) { tailKeepAlive, tailMaxLife = keepAlive, life }

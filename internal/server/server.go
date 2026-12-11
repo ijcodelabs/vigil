@@ -304,6 +304,12 @@ func (s *Server) Handler() http.Handler {
 		r.URL.Path, r.URL.RawPath = "/select/logsql/"+op, ""
 		logProxy.ServeHTTP(w, r)
 	})
+	// Live tail has its own handler (logtail.go): it outlives the write
+	// timeout and keeps a quiet stream open.
+	for _, m := range []string{"GET", "POST"} {
+		mux.HandleFunc(m+" /api/v1/logs/tail", s.handleLogsTail(true))
+		mux.HandleFunc(m+" /select/logsql/tail", s.handleLogsTail(false))
+	}
 	mux.HandleFunc("GET /api/v1/logs/{op}", logQuery)
 	mux.HandleFunc("POST /api/v1/logs/{op}", logQuery)
 	// The same under the log store's own paths, for tools that expect to
