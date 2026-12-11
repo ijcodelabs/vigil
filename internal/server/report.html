@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if and .Web .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}}</title>
+</head>
+{{/* Inline styles and tables only: this is also the HTML of an email, and
+     mail programs keep little else. No script, no images, no outside links
+     but the one back to vigil. */}}
+<body style="margin:0;padding:0;background:#f6f7f9;color:#1b1f24;font:14px/1.45 -apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f7f9"><tr><td align="center" style="padding:20px 10px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:{{if .Web}}1100{{else}}760{{end}}px">
+<tr><td style="padding:0 4px 14px">
+  <div style="font-size:22px;font-weight:600;margin:0 0 4px">{{.Title}}</div>
+  <div style="color:#5f6b7a;font-size:13px">{{.Subtitle}}</div>
+  {{if .Link}}<div style="margin-top:10px"><a href="{{.Link}}" style="display:inline-block;background:#3b82f6;color:#fff;text-decoration:none;padding:7px 14px;border-radius:6px;font-weight:600">Open in vigil</a></div>{{end}}
+</td></tr>
+{{range .Panels}}
+<tr><td style="padding:0 0 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff;border:1px solid #dde1e6;border-radius:8px">
+<tr><td style="padding:12px 14px">
+  <div style="font-weight:600;font-size:15px;margin:0 0 8px">{{.Title}}</div>
+  {{if .Error}}<div style="color:#dc2626">{{.Error}}</div>{{end}}
+  {{with .Stat}}<div style="font-size:30px;font-weight:600{{if .Color}};color:{{.Color}}{{end}}">{{.Text}}</div>{{end}}
+  {{if .Chart}}<div style="margin:0 0 8px">{{.Chart}}</div>{{end}}
+  {{if .Rows}}
+  <div style="overflow-x:auto">
+  <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:12.5px">
+    <tr>{{range .Head}}<th style="text-align:left;color:#5f6b7a;font-weight:600;padding:4px 8px;border-bottom:1px solid #dde1e6">{{.}}</th>{{end}}</tr>
+    {{range .Rows}}<tr>{{range .}}<td style="padding:4px 8px;border-bottom:1px solid #eef0f3;{{if .Num}}text-align:right;white-space:nowrap;{{end}}{{if .Mono}}font-family:Menlo,Consolas,monospace;{{end}}{{if .Color}}color:{{.Color}};font-weight:600;{{end}}">{{if .Swatch}}<span style="display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:{{.Swatch}}"></span>{{end}}{{.Text}}</td>{{end}}</tr>
+    {{end}}
+  </table>
+  </div>
+  {{end}}
+  {{if .Lines}}
+  <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:12px;font-family:Menlo,Consolas,monospace">
+    {{range .Lines}}<tr><td style="padding:2px 8px 2px 0;color:#5f6b7a;white-space:nowrap;vertical-align:top">{{.Time}}</td><td style="padding:2px 0;word-break:break-word">{{.Msg}} {{if .Src}}<span style="color:#5f6b7a">{{.Src}}</span>{{end}}</td></tr>
+    {{end}}
+  </table>
+  {{end}}
+  {{if .Note}}<div style="color:#5f6b7a;font-size:12px;margin-top:6px">{{.Note}}</div>{{end}}
+</td></tr>
+</table>
+</td></tr>
+{{end}}
+<tr><td style="padding:8px 4px;color:#5f6b7a;font-size:12px">{{range .Footer}}<div>{{.}}</div>{{end}}</td></tr>
+</table>
+</td></tr></table>
+</body>
+</html>

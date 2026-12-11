@@ -1,5 +1,6 @@
 import { html, useState, useRef, useMemo, api, useLoad, Badge, ErrorBox, Dialog, YamlEditor, ago, fmtNum, fmtUnit } from './lib.js';
 import { Chart } from './explore.js';
+import { ScheduleDialog } from './reports.js';
 
 // SLOs: service level objectives, their error budgets and burn rates.
 // The figures come from the server (GET /api/v1/slos?status=1 and
@@ -27,7 +28,7 @@ const windowText = w => (w === 'calendar_month' ? 'calendar month' : w.replace('
 let saved = null;
 
 export function SLOs({ route, admin }) {
-  if (route.parts[1] === '~report') return html`<${Report} key=${route.parts[2] || ''} period=${route.parts[2] || ''} />`;
+  if (route.parts[1] === '~report') return html`<${Report} key=${route.parts[2] || ''} period=${route.parts[2] || ''} admin=${admin} />`;
   const name = route.parts[1] && decodeURIComponent(route.parts[1]);
   if (name) return html`<${SLOView} key=${name} name=${name} admin=${admin} />`;
   return html`<${SLOList} admin=${admin} />`;
@@ -386,7 +387,8 @@ const periodName = p => {
 
 // Report is the SLA report of a month or quarter: the page to print or
 // save as PDF, and the CSV for a spreadsheet.
-function Report({ period }) {
+function Report({ period, admin }) {
+  const [mailing, setMailing] = useState(false);
   const { data: stored } = useLoad(() => api('/api/v1/slos/reports'), []);
   const { data: rep, error } = useLoad(() => api('/api/v1/slos/report' + (period ? '?period=' + encodeURIComponent(period) : '')), [period]);
   const p = period || rep?.period || '';
@@ -397,7 +399,9 @@ function Report({ period }) {
       <select value=${p} onChange=${pick} aria-label="Period">${periods(stored).map(x => html`<option value=${x} selected=${x === p}>${periodName(x)}</option>`)}</select>
       ${rep && html`<a class="btn" href=${'/api/v1/slos/report?format=csv&period=' + encodeURIComponent(rep.period)} download>CSV</a>
         <button onClick=${() => print()}>Print or PDF</button>`}
+      ${admin && html`<button onClick=${() => setMailing(true)} title="Send the SLA report by email every month, week or day">Email regularly…</button>`}
       <a class="btn" href="/docs/slo#sla-reports" target="_blank" rel="noopener">Help</a></div>
+    ${mailing && html`<${ScheduleDialog} onClose=${() => setMailing(false)} />`}
     <${ErrorBox} error=${error} />
     ${!rep && !error && html`<div class="empty">Working it out…</div>`}
     ${rep && html`

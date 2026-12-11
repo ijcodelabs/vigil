@@ -16,6 +16,14 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Reports by email and share links.** A dashboard's Email… sends it
+  daily, weekly or monthly at an hour in a time zone, as HTML mail with the
+  numbers of each panel (no charts: a text sparkline per series); the SLA
+  report page has the same for the SLA report. Missed times are sent once.
+  Share… makes a read-only link to one dashboard for someone without an
+  account: drawn on the server without script, the dashboard's own queries
+  only, variables and range fixed, ending after 1 to 90 days, removable,
+  listed with when it was last opened. Both are listed on the Email page.
 - **Rule backtest.** How often a metric alert rule would have fired over
   the last 1, 3 or 7 days, replayed with the same `for` and
   `keep_firing_for` as live: firings, how long, the highest value, and how

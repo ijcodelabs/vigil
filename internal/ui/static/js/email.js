@@ -1,4 +1,5 @@
 import { html, useState, api, useLoad, Dialog, ErrorBox, Badge } from './lib.js';
+import { ReportsAndLinks } from './reports.js';
 
 // Email: the SMTP relay vigil sends its own mail through (a test now,
 // status page subscriptions and on-call pages later). The relay's password
@@ -49,6 +50,7 @@ export function Email() {
     </div>
     <p class="muted">The relay's password never sits in vigil's database and is never shown again: vigil reads it from the secret store when it sends.
       Every change asks for your password, so a borrowed session cannot point vigil's login at another relay.</p>
+    <${ReportsAndLinks} />
     ${editing && html`<${EmailDialog} data=${data} onClose=${() => setEditing(false)} onSaved=${() => { setEditing(false); setTest(null); reload(); }} />`}
     ${removing && html`<${RemoveDialog} onClose=${() => setRemoving(false)} onDone=${() => { setRemoving(false); setTest(null); reload(); }} />`}`;
 }

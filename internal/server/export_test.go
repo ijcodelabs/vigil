@@ -22,3 +22,11 @@ func (s *Server) SetTelegramAPI(url string) { s.telegramAPI = url }
 func (s *Server) AskEscalation(incidentKey, by string, at time.Time) error {
 	return s.store.RequestEscalation(incidentKey, by, at)
 }
+
+func (s *Server) SendDueReports(ctx context.Context, now time.Time) { s.sendDueReports(ctx, now) }
+
+// ExpireShare ends a share link now, as its expiry would.
+func (s *Server) ExpireShare(id int64) error {
+	_, err := s.store.db.Exec(`UPDATE dashboard_shares SET expires = ? WHERE id = ?`, time.Now().Unix(), id)
+	return err
+}

@@ -1,6 +1,6 @@
-// Package mail sends plain-text email from the server through an SMTP
-// relay: test messages now, status page subscriptions and on-call pages
-// later. The settings are not secret; the relay's password is read from
+// Package mail sends email from the server through an SMTP relay: test
+// messages, on-call pages and scheduled reports. A message is plain text,
+// or plain text with an HTML version beside it. The settings are not secret; the relay's password is read from
 // the secret store by the caller and handed in for each message.
 package mail
 
@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
@@ -62,11 +63,14 @@ func (s *Settings) Check() error {
 	return nil
 }
 
-// Message is one plain-text mail.
+// Message is one mail: Body is the plain text; HTML, when set, is sent
+// beside it as the version mail programs show (multipart/alternative), so
+// a program without HTML, or a reader who prefers text, still has Body.
 type Message struct {
 	To      []string
 	Subject string
 	Body    string
+	HTML    string
 }
 
 // Address checks one recipient and returns it bare.
@@ -174,6 +178,8 @@ func Send(ctx context.Context, set Settings, password string, m Message) error {
 
 // compose writes the headers and body: UTF-8 text, quoted-printable free
 // (8bit, which every relay of the last twenty years takes), CRLF lines.
+// With an HTML version both parts are quoted-printable instead: generated
+// HTML can have lines longer than the 998 characters SMTP allows.
 func compose(from *mail.Address, to []string, m Message, now time.Time) []byte {
 	id := make([]byte, 12)
 	rand.Read(id)
@@ -189,14 +195,38 @@ func compose(from *mail.Address, to []string, m Message, now time.Time) []byte {
 	h("Date", now.Format(time.RFC1123Z))
 	h("Message-ID", "<"+hex.EncodeToString(id)+"@"+domain+">")
 	h("MIME-Version", "1.0")
-	h("Content-Type", "text/plain; charset=utf-8")
-	h("Content-Transfer-Encoding", "8bit")
 	h("Auto-Submitted", "auto-generated")
+	if m.HTML == "" {
+		h("Content-Type", "text/plain; charset=utf-8")
+		h("Content-Transfer-Encoding", "8bit")
+		b.WriteString("\r\n")
+		body := crlf(m.Body)
+		b.WriteString(body)
+		if !strings.HasSuffix(body, "\r\n") {
+			b.WriteString("\r\n")
+		}
+		return []byte(b.String())
+	}
+	boundary := "vigil-" + hex.EncodeToString(id)
+	h("Content-Type", `multipart/alternative; boundary="`+boundary+`"`)
 	b.WriteString("\r\n")
-	body := strings.ReplaceAll(strings.ReplaceAll(m.Body, "\r\n", "\n"), "\n", "\r\n")
-	b.WriteString(body)
-	if !strings.HasSuffix(body, "\r\n") {
+	// Simplest first: mail programs show the last part they can.
+	for _, part := range []struct{ typ, body string }{{"text/plain", m.Body}, {"text/html", m.HTML}} {
+		b.WriteString("--" + boundary + "\r\n")
+		h("Content-Type", part.typ+"; charset=utf-8")
+		h("Content-Transfer-Encoding", "quoted-printable")
+		b.WriteString("\r\n")
+		var qp strings.Builder
+		w := quotedprintable.NewWriter(&qp)
+		w.Write([]byte(crlf(part.body)))
+		w.Close()
+		b.WriteString(qp.String())
 		b.WriteString("\r\n")
 	}
+	b.WriteString("--" + boundary + "--\r\n")
 	return []byte(b.String())
+}
+
+func crlf(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")
 }

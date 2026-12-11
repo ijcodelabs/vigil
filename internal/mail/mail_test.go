@@ -2,9 +2,14 @@ package mail
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net"
+	"net/mail"
 	"strconv"
 	"strings"
 	"testing"
@@ -135,5 +140,44 @@ func TestSendRefusesBadInput(t *testing.T) {
 	}
 	if err := Send(context.Background(), set, "", Message{To: []string{"nobody"}}); err == nil {
 		t.Error("bad recipient accepted")
+	}
+}
+
+// A message with an HTML version is multipart/alternative: text first,
+// HTML second, both readable back by a standard MIME parser, with no line
+// over SMTP's limit however long the HTML's lines are.
+func TestComposeHTML(t *testing.T) {
+	from, _ := mail.ParseAddress("vigil <vigil@example.com>")
+	long := "<p>" + strings.Repeat("x", 3000) + "</p>"
+	raw := compose(from, []string{"ops@example.com"}, Message{Subject: "Report", Body: "Plain ünïcode\n", HTML: "<b>Bold</b> ünïcode\n" + long}, time.Now())
+	for _, l := range strings.Split(string(raw), "\r\n") {
+		if len(l) > 998 {
+			t.Fatalf("a line of %d characters", len(l))
+		}
+	}
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mt, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil || mt != "multipart/alternative" {
+		t.Fatalf("content type %q %v", mt, err)
+	}
+	r := multipart.NewReader(msg.Body, params["boundary"])
+	var got []string
+	for {
+		p, err := r.NextPart() // decodes quoted-printable by itself
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(p)
+		got = append(got, p.Header.Get("Content-Type")+"|"+string(b))
+	}
+	if len(got) != 2 || got[0] != "text/plain; charset=utf-8|Plain ünïcode\r\n" ||
+		!strings.HasPrefix(got[1], "text/html; charset=utf-8|<b>Bold</b> ünïcode\r\n<p>xxx") || !strings.HasSuffix(got[1], "x</p>") {
+		t.Errorf("parts: %q", got)
 	}
 }

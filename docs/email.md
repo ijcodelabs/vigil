@@ -1,7 +1,8 @@
 # Email
 
-vigil can send email of its own through an SMTP relay you name: for now a
-test message, later the status page's subscribers and on-call pages.
+vigil can send email of its own through an SMTP relay you name: a test
+message, on-call pages, and scheduled reports of dashboards and of the SLA
+report.
 Alerts are not affected; they go through the contacts on the Alerts page
 (Alertmanager's email receivers keep their own settings).
 
@@ -60,8 +61,19 @@ A password is only sent over an encrypted connection (STARTTLS or TLS);
 without encryption vigil refuses to log in, except to a relay on the same
 machine.
 
+## Scheduled reports and share links
+
+Below the relay, the page lists every **scheduled report** (a dashboard or
+the SLA report, sent daily, weekly or monthly) with Send now, Preview,
+Pause and Remove, and every **share link** (a read-only dashboard for
+someone without an account) with when it was last opened. They are made
+from a dashboard (**Email…**, **Share…**) and from the SLA report page
+(**Email regularly…**); see [Dashboards](dashboards.md#email-this-regularly-admins).
+
+Reports are HTML mail with a plain-text version beside it; other mail
+(tests, pages) is plain text.
+
 ## Not yet
 
-- Status page subscriptions and on-call pages by email: they use these
-  settings once they are built.
-- HTML mail; vigil sends plain text.
+- Status page subscriptions by email: they use these settings once they
+  are built.

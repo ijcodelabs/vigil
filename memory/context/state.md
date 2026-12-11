@@ -2006,6 +2006,53 @@ Item 1 of direction.md "Incidents: heartbeats to postmortems", named
 - Checked against VictoriaMetrics in the Lima VM with three days of
   synthetic data: counts for no `for`, 5m and 30m matched the pattern.
 
+## Reports by email and share links (built 2026-12-11, branch reports/email-share)
+
+- `internal/mail`: a message may carry `HTML`; it is then
+  multipart/alternative (text, then HTML), both quoted-printable so long
+  generated lines stay under SMTP's 998. Plain mail is unchanged.
+- `reportdata.go`: the server runs a dashboard's panels itself (what
+  `dashboards.js` `run` does): variables filled (empty = `.*`),
+  `$__range`, metrics/history/logs, instant and range queries; maps are
+  skipped (admin-only in vigil). `reportrender.go` + `report.html`: one
+  html/template, inline styles and tables, for both the email and the
+  share page; `fmtUnit`/`fmtNum` ported from lib.js; a text sparkline per
+  series (no chart images: the repo has no renderer and mail programs drop
+  SVG); the share page adds a server-drawn SVG line chart (top 10 series by
+  mean). Plain-text part made from the same view.
+- Schedules (`reports.go`, admins): table `report_schedules` (doc JSON +
+  `last_slot`, `tries`, `failed_at`, `last_sent`, `last_error`). Dashboard
+  (range 1h-30d, fixed variable values) or SLA report (last_month,
+  this_month, last_quarter through `sloReport`). Daily / weekly on a
+  weekday / monthly on the 1st, at an hour in an IANA zone; due times are
+  worked out per local day (`nextRun`), so DST keeps the local hour, a
+  skipped hour is moved on by Go's rules, a doubled hour sends once.
+  `reportLoop` every minute: the latest passed due time is sent once
+  (missed ones are not replayed); a failure is retried after 10 min, 3
+  tries, then the due time is given up. An edit or pause/resume counts due
+  times from now. Send now and Preview (`/preview`, CSP like the status
+  page) do not move due times. Up to 20 recipients, 200 schedules.
+- Share links (`shares.go`, admins): `vsh_` + 32 random bytes base64url,
+  only SHA-256 in `dashboard_shares`; expiry 1/7/30/90 days (no "never"),
+  DELETE removes. `/share/{token}` is a server-drawn page without script
+  (CSP `default-src 'none'`, no-referrer, noindex, no-store): the stored
+  panel queries of that dashboard with the link's fixed variables and
+  range (relative, with a 60 s meta refresh, or fixed); URL parameters are
+  ignored; the token is no credential for `/api/v1`. 30 views a minute per
+  link (429), the page cached 30 s per link, `last_used`/`uses` recorded.
+  Expired, removed, unknown and deleted-dashboard all give the same 404.
+  The share shows the dashboard as it is now (later panel edits show).
+- UI: dashboard header Email… and Share… (admins), SLA report page Email
+  regularly…, Email page lists all schedules and links (`reports.js`).
+- Checked against the VM's VictoriaMetrics/VictoriaLogs: Hosts,
+  Containers, Logs and security sent through a local fake relay, all
+  panels read; the share page drew 6 charts; the token was in no data
+  file. SLA mail only checked with no SLOs on the VM (rows by unit test).
+- Not built: chart images in mail; viewers making schedules for
+  themselves; a per-link choice of variable values for the visitor;
+  monthly on a day other than the 1st; share links to the SLA report.
+  `created_by` is "admin-token" when made with the admin token.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Email (2026-12-01) makes

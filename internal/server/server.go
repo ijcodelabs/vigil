@@ -118,6 +118,10 @@ type Server struct {
 	ai      ai.Provider
 	views   viewState   // views.go: turns in flight
 	markers markerCache // markers.go
+	// reportMu keeps the report loop's passes apart (reports.go); shares
+	// limits and caches the share link pages (shares.go).
+	reportMu sync.Mutex
+	shares   shareState
 }
 
 func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
@@ -184,6 +188,9 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	}
 	if err == nil {
 		err = initEscalation(st.db)
+	}
+	if err == nil {
+		err = initReports(st.db)
 	}
 	if err != nil {
 		st.Close()
@@ -337,6 +344,8 @@ func (s *Server) Handler() http.Handler {
 	s.postmortemRoutes(mux)
 	s.serviceInfoRoutes(mux)
 	s.ignoreRoutes(mux)
+	s.reportRoutes(mux)
+	s.shareRoutes(mux)
 	mux.Handle("GET /docs/", ui.DocsHandler())
 	mux.Handle("/", ui.Handler())
 	return s.hardened(traced(mux))
@@ -483,6 +492,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.pagingLoop(ctx)
 	go s.checkLoop(ctx)
 	go s.liveSessionLoop(ctx)
+	go s.reportLoop(ctx)
 	go func() { // rollouts move on by themselves
 		t := time.NewTicker(10 * time.Second)
 		defer t.Stop()

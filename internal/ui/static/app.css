@@ -123,7 +123,7 @@ button:hover { border-color: var(--muted); }
 button:disabled { opacity: .5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 button.danger { color: var(--bad); }
-button.small { padding: 2px 8px; font-size: 12.5px; }
+button.small, .btn.small { padding: 2px 8px; font-size: 12.5px; }
 button.link { background: none; border: none; color: var(--link); padding: 0; }
 input, select, textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; }
 input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--info); outline-offset: -1px; }
