@@ -34,8 +34,12 @@ const (
 	// alert storm the first ones say the most, and the stores are busy.
 	investigationBurst       = 30
 	investigationBurstWindow = 10 * time.Minute
-	// An investigation belongs to the alert episode that started within
-	// this of its start.
+	// An investigation belongs to an alert episode, or to an incident, if
+	// it was run after that started (less this much); the newest wins.
+	// Run time, not the start it looked before: an incident can stay open
+	// across alert episodes (the server lost an alert's state, the alert
+	// came back), and a person's Run again looks before the incident's
+	// start, not the alert's.
 	investigationSlack = 2 * time.Minute
 	findingsMax        = 12
 	summaryChars       = 300
@@ -81,7 +85,8 @@ func initInvestigations(db *sql.DB) error {
 		summary TEXT NOT NULL,
 		body TEXT NOT NULL
 	);
-	CREATE INDEX IF NOT EXISTS investigations_key ON investigations (key, start)`)
+	CREATE INDEX IF NOT EXISTS investigations_key ON investigations (key, start);
+	CREATE INDEX IF NOT EXISTS investigations_key_at ON investigations (key, at)`)
 	return err
 }
 
@@ -99,13 +104,13 @@ func (s *Store) saveInvestigation(inv *Investigation) error {
 	return err
 }
 
-// latestInvestigation is the newest run for an alert episode that started
-// at start; found is false if there is none.
-func (s *Store) latestInvestigation(key string, start time.Time) (inv Investigation, found bool, err error) {
+// latestInvestigation is the newest run of key since an episode or
+// incident started at since; found is false if there is none.
+func (s *Store) latestInvestigation(key string, since time.Time) (inv Investigation, found bool, err error) {
 	var id int64
 	var body string
-	err = s.db.QueryRow(`SELECT id, body FROM investigations WHERE key = ? AND start BETWEEN ? AND ? ORDER BY at DESC, id DESC LIMIT 1`,
-		key, start.Add(-investigationSlack).Unix(), start.Add(investigationSlack).Unix()).Scan(&id, &body)
+	err = s.db.QueryRow(`SELECT id, body FROM investigations WHERE key = ? AND at >= ? ORDER BY at DESC, id DESC LIMIT 1`,
+		key, since.Add(-investigationSlack).Unix()).Scan(&id, &body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return inv, false, nil
 	}
@@ -135,8 +140,8 @@ type investigator struct {
 }
 
 type investigationLine struct {
-	start time.Time
-	text  string
+	at   time.Time // when it was run
+	text string
 }
 
 func (iv *investigator) init() {
@@ -155,26 +160,34 @@ func (iv *investigator) line(key string) string {
 	return iv.lines[key].text
 }
 
-func (iv *investigator) remember(key string, start time.Time, text string) {
+func (iv *investigator) remember(key string, at time.Time, text string) {
 	iv.mu.Lock()
 	defer iv.mu.Unlock()
 	iv.init()
-	iv.lines[key] = investigationLine{start, text}
+	iv.lines[key] = investigationLine{at, text}
 }
 
-// claim says whether an automatic run for this episode should start now,
-// and marks it running if so. A line of an earlier episode is forgotten,
-// so the alert does not carry an old finding.
-func (iv *investigator) claim(key string, start, now time.Time) bool {
+// covers says whether the alert's line was run since its episode started.
+// A line of an earlier episode is forgotten, so the alert does not carry
+// an old finding.
+func (iv *investigator) covers(key string, start time.Time) bool {
 	iv.mu.Lock()
 	defer iv.mu.Unlock()
 	iv.init()
-	if l, ok := iv.lines[key]; ok {
-		if l.start.Sub(start).Abs() <= investigationSlack {
-			return false
-		}
-		delete(iv.lines, key)
+	l, ok := iv.lines[key]
+	if ok && !l.at.Before(start.Add(-investigationSlack)) {
+		return true
 	}
+	delete(iv.lines, key)
+	return false
+}
+
+// claim says whether an automatic run should start now, and marks it
+// running if so.
+func (iv *investigator) claim(key string, now time.Time) bool {
+	iv.mu.Lock()
+	defer iv.mu.Unlock()
+	iv.init()
 	if iv.running[key] {
 		return false
 	}
@@ -199,12 +212,12 @@ func (iv *investigator) done(key string) {
 	delete(iv.running, key)
 }
 
-// forget drops lines of episodes that started long ago.
+// forget drops lines run long ago.
 func (iv *investigator) forget(before time.Time) {
 	iv.mu.Lock()
 	defer iv.mu.Unlock()
 	for k, l := range iv.lines {
-		if l.start.Before(before) {
+		if l.at.Before(before) {
 			delete(iv.lines, k)
 		}
 	}
@@ -218,7 +231,17 @@ func (s *Server) alertFiring(labels map[string]string, startsAt time.Time) {
 		return
 	}
 	sig := incidents.FromAlert(alerting.ActiveAlert{Alert: alerting.Alert{Labels: labels, StartsAt: startsAt}})
-	if !s.inv.claim(sig.Key, startsAt, time.Now()) {
+	if s.inv.covers(sig.Key, startsAt) {
+		return
+	}
+	// One run since the episode started is enough: read back at once (after
+	// a restart, or a person's Run again), so Annotate adds it to this very
+	// send and it does not count as a new run.
+	if inv, found, err := s.store.latestInvestigation(sig.Key, startsAt); err == nil && found {
+		s.inv.remember(sig.Key, inv.At, inv.Summary)
+		return
+	}
+	if !s.inv.claim(sig.Key, time.Now()) {
 		return
 	}
 	go func() {
@@ -231,17 +254,14 @@ func (s *Server) alertFiring(labels map[string]string, startsAt time.Time) {
 		case <-ctx.Done():
 			return
 		}
-		inv, found, err := s.store.latestInvestigation(sig.Key, startsAt)
-		if err == nil && !found {
-			inv, err = s.investigate(ctx, s.incidentOf(ctx, sig), "alert")
-		}
+		inv, err := s.investigate(ctx, s.incidentOf(ctx, sig), "alert")
 		if err != nil {
 			if ctx.Err() == nil {
 				s.log.Warn("investigating an alert failed", "alert", labels["alertname"], "err", err)
 			}
 			return
 		}
-		s.inv.remember(sig.Key, startsAt, inv.Summary)
+		s.inv.remember(sig.Key, inv.At, inv.Summary)
 		if s.am != nil {
 			if err := s.am.AddAnnotations(ctx, labels, map[string]string{investigationAnnotation: inv.Summary}); err != nil {
 				s.log.Debug("adding the investigation to the alert failed", "err", err)
@@ -262,10 +282,13 @@ func (s *Server) investigationAnnotations(labels map[string]string) map[string]s
 	return nil
 }
 
-// incidentOf is the incident a signal belongs to: the tracker's, if it has
-// already opened it for this episode, else one made from the signal.
+// incidentOf is the incident a signal belongs to: the tracker's, if it is
+// still open (it may have started before this alert episode: then it looks
+// before the incident's start) or was opened for this episode, else one
+// made from the signal.
 func (s *Server) incidentOf(ctx context.Context, sig incidents.Signal) incidents.Incident {
-	if in, err := s.incidents.ByKey(ctx, sig.Key); err == nil && in.FirstSeen.Sub(sig.Since).Abs() <= investigationSlack {
+	if in, err := s.incidents.ByKey(ctx, sig.Key); err == nil &&
+		(in.State != incidents.StateResolved || in.FirstSeen.Sub(sig.Since).Abs() <= investigationSlack) {
 		return in
 	}
 	return incidents.Incident{Key: sig.Key, Kind: sig.Kind, Resource: sig.Resource, ParentRes: sig.ParentResource,
@@ -697,7 +720,7 @@ func (s *Server) handleInvestigate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.State != incidents.StateResolved {
-		s.inv.remember(in.Key, in.FirstSeen, inv.Summary)
+		s.inv.remember(in.Key, inv.At, inv.Summary)
 	}
 	writeJSON(w, map[string]any{"running": false, "investigation": inv})
 }

@@ -2571,6 +2571,15 @@ at once with no model. `internal/server/investigate.go`.
   change on the same host for a HAProxy alert; since then the line names a
   change only if it is about the incident's own service or container
   (`Finding.Own`); the panel still lists the rest.
+- Also seen on the trial: incidents open since October whose alerts
+  restarted in November (the tracker kept the incident open). Runs were
+  matched to an episode by the start they looked before, so Run again
+  (incident start) and the alert (alert start) disagreed and the panel
+  could miss the automatic run. Now a run belongs to whatever started
+  before it ran, the newest wins (index on key, at); a stored run is read
+  back in the same send, not in the background, and does not count
+  against the burst limit; an open incident's start is what the automatic
+  run looks before.
 
 ## Next
 
