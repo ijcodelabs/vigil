@@ -2567,6 +2567,10 @@ at once with no model. `internal/server/investigate.go`.
 - Not done: a local model provider for Explain (owner: later, separate);
   degraded checks on Kubernetes objects and HAProxy backends; using the
   service map to mark callers/callees as related.
+- On the trial (2026-12-22) the line named an unrelated container image
+  change on the same host for a HAProxy alert; since then the line names a
+  change only if it is about the incident's own service or container
+  (`Finding.Own`); the panel still lists the rest.
 
 ## Next
 
