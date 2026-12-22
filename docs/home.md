@@ -64,6 +64,50 @@ from `GET /api/v1/incidents/stats?days=N`.
 Clicking an incident shows its history: when it opened, was resolved,
 came back, was acknowledged or silenced.
 
+## Investigation
+
+When an alert fires, vigil investigates by itself, at once and with no
+language model, and keeps what it found with the incident. The dialog's
+**Investigation** shows:
+
+- one line: the likeliest cause, the first thing that degraded and the
+  first that changed (the same line goes into alert messages, below);
+- the **likely causes** in the incident's evidence (next section);
+- **what degraded** in the quarter hour before the start, against the
+  hour before that: traced services whose share of failed requests at
+  least doubled (to 5% or more) or whose slowest 5% of requests got half
+  again slower, checks that started failing, hosts that stopped reporting
+  or came under pressure, containers that stopped or restarted, and
+  out-of-memory kills;
+- **what changed** before: a service version, a container image or a vigil
+  agent version first seen in the hour before (not in the six hours before
+  that), fleet profiles saved or deleted in the six hours before, errors
+  seen for the first time or back after being resolved, and incidents that
+  started in the hour before;
+- the evidence as it was gathered then, which stays after the stores have
+  dropped the data (incidents and their investigations are kept 30 days).
+
+Findings about the incident's own host or service come first, in bold.
+Services count only with 20 or more requests in the quarter hour.
+**Run again** looks again now, for anyone signed in; an incident from
+before this existed, or one declared by hand, has **Investigate** instead.
+In an alert storm only the first 30 alerts in ten minutes are investigated
+by themselves, four at a time; the others wait for someone to press the
+button.
+
+The line is the alert's annotation `investigation`. An investigation
+usually takes a few seconds and Alertmanager waits for the route's
+`group_wait` (30 s unless changed) before the first message, so the line
+is normally in it; put it in the message template like `ack_url`:
+
+```
+{{ with .Annotations.investigation }}{{ . }}{{ end }}
+```
+
+API: `GET /api/v1/incidents/{id}/investigation` (the latest one of the
+incident's current episode, and whether one is running), `POST` to run it
+again.
+
 ## Likely causes
 
 The same dialog lists up to five **likely causes**, strongest first, each
@@ -84,9 +128,9 @@ in the evidence it would gather for an explanation (below):
 
 The log lines are read on the server for this, also when `ai.data` does
 not allow them to be sent. Without any sign the list says so. With a
-language model set up, the list is the last item of the evidence an
-explanation gets, so the model can confirm it, rule causes out or add
-others. API: `GET /api/v1/incidents/{id}/causes`.
+language model set up, the list is one of the last items of the evidence
+an explanation gets, with the investigation's findings after it, so the
+model can confirm them, rule causes out or add others. API: `GET /api/v1/incidents/{id}/causes`.
 
 ## AI explanations
 

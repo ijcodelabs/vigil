@@ -33,7 +33,13 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
   and stack per minute in the log store (`source=profile`), and each
   service's page shows a flame graph with zoom and highlighting. Services
   seen only by the profiler are listed on Services.
-
+- **Investigations**: when an alert fires, vigil looks by itself, with no
+  language model, at what degraded (services, checks, hosts, containers)
+  and what changed (versions, images, fleet profiles, new errors, earlier
+  incidents) before it started, and at the likely causes; it keeps the
+  findings and the evidence with the incident (Investigation, Run again)
+  and adds one line to the alert as the annotation `investigation`, for
+  message templates. Explanations get the findings as evidence.
 - **Single sign-on** through an OpenID Connect provider (Users → Single
   sign-on): "Sign in with …" on the sign-in page, the authorization code
   flow with PKCE, the role set from the provider's groups at every sign-in,

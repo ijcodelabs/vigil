@@ -115,6 +115,7 @@ type Server struct {
 	// is how its last update went.
 	incidents     *incidents.Tracker
 	incidentState atomic.Pointer[incidentSync]
+	inv           investigator                // automatic investigations (investigate.go)
 	comingState   atomic.Pointer[comingState] // forecasts.go
 	spendState    atomic.Pointer[Spend]
 	// ai explains incidents (explain.go); nil when no provider is set up.
@@ -204,7 +205,12 @@ func New(cfg *config.Server, log *slog.Logger) (*Server, error) {
 	}
 	if err == nil {
 		err = initErrors(st.db)
+	}
+	if err == nil {
 		err = initReports(st.db)
+	}
+	if err == nil {
+		err = initInvestigations(st.db)
 	}
 	if err != nil {
 		st.Close()
@@ -286,6 +292,7 @@ func (s *Server) Handler() http.Handler {
 	s.briefingRoutes(mux)
 	s.entityRoutes(mux)
 	s.explainRoutes(mux)
+	s.investigationRoutes(mux)
 	s.viewRoutes(mux)
 	s.logLineRoutes(mux)
 	s.secretRoutes(mux)

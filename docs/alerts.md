@@ -1135,6 +1135,12 @@ Put it in your message template to use it, for example in a Telegram
 {{ end }}
 ```
 
+The annotation `investigation` is one line of what vigil found when the
+alert fired: the likeliest cause, what degraded and what changed just
+before ([Investigation](home.md#investigation)). Add
+`{{ with .Annotations.investigation }}{{ . }}{{ end }}` to the template to
+send it along.
+
 It needs `external_url` set in the server's config. Anyone who has the
 message can acknowledge with it, so keep alert messages in places only
 your team reads.

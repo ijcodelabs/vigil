@@ -67,6 +67,9 @@ type Alertmanager struct {
 	// alert from its labels (the server's acknowledge link). An alert's own
 	// annotations win.
 	Annotate func(labels map[string]string) map[string]string
+	// Firing, if set, is told of every alert sent that has not ended,
+	// before Annotate is asked (the server starts its investigation).
+	Firing func(labels map[string]string, startsAt time.Time)
 
 	log         *slog.Logger
 	externalURL *url.URL
@@ -278,6 +281,9 @@ func (a *Alertmanager) Send(ctx context.Context, alerts []Alert) error {
 		for k, v := range in.Labels {
 			al.Labels[model.LabelName(k)] = model.LabelValue(v)
 		}
+		if a.Firing != nil && (in.EndsAt.IsZero() || in.EndsAt.After(now)) {
+			a.Firing(in.Labels, in.StartsAt)
+		}
 		if a.Annotate != nil {
 			for k, v := range a.Annotate(in.Labels) {
 				al.Annotations[model.LabelName(k)] = model.LabelValue(v)
@@ -297,6 +303,33 @@ func (a *Alertmanager) Send(ctx context.Context, alerts []Alert) error {
 	}
 	a.reportEndedWhileSilenced(ctx, out)
 	return nil
+}
+
+// AddAnnotations adds annotations to an alert Alertmanager holds, if it
+// has not ended: what the server learnt about it after it was sent
+// (an investigation's finding), in time for the first message when that
+// waits for the route's group_wait. The rule's next evaluation sends the
+// alert again with Annotate's annotations, so these must come from
+// Annotate too to stay.
+func (a *Alertmanager) AddAnnotations(ctx context.Context, labels, more map[string]string) error {
+	ls := model.LabelSet{}
+	for k, v := range labels {
+		ls[model.LabelName(k)] = model.LabelValue(v)
+	}
+	old, err := a.alerts.Get(ls.Fingerprint())
+	if err != nil {
+		return err
+	}
+	if old.Resolved() {
+		return nil
+	}
+	al := *old
+	al.Annotations = old.Annotations.Clone()
+	for k, v := range more {
+		al.Annotations[model.LabelName(k)] = model.LabelValue(v)
+	}
+	al.UpdatedAt = time.Now()
+	return a.alerts.Put(ctx, &al)
 }
 
 // ActiveAlert is an alert that has not ended, as the incident view sees it.
