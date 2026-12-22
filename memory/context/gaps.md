@@ -190,6 +190,48 @@ Not taken: war rooms, roles and workflow builders in chat, ticket sync
 (Portun's), an AI agent that runs its own queries (the parked AI
 interface), meeting notes from incident calls, mass notification.
 
+## Comparison of 2026-12-22: a self-hosted platform for clusters (proposed, not agreed)
+
+Against a commercial platform that, like vigil, runs wholly on the owner's
+side (offline too, a signed licence file carried in) for Kubernetes and the
+hosts beside it. Read from its public site only; features it only names are
+not counted. Most of its list vigil has (services with RED and a map, logs
+to traces, error grouping with new and surging alerts, live tail, SLOs with
+burn rates, Kubernetes objects, probes, GenAI cost, remote sites dialling
+out). What it has that vigil lacks, in the order it would matter:
+
+1. **Traces without code changes.** Kernel-level capture of every request
+   and response for HTTP, gRPC, DNS, Postgres, MySQL, Redis, Kafka and
+   MongoDB: per-route RED and searchable requests with no SDK and no
+   redeploy. Its main selling point. vigil already loads eBPF for runtime
+   security; this is "eBPF HTTP/gRPC instrumentation" in the order's item
+   10, and this comparison argues for moving it up, the database and queue
+   protocols after HTTP and gRPC.
+2. **Continuous profiling**: every CPU sampled all the time, flame graphs
+   per service (Go, Python, C, C++, Rust). Also item 10.
+3. **Browser monitoring**: Core Web Vitals, JavaScript errors, the backend
+   trace behind a slow page; session replay with masking on by default.
+   Still the open question below (RUM); session replay stays not taken.
+4. **An investigation started by every alert and SLO that fires** (what
+   degraded, what changed just before), with no outside AI model. vigil's
+   Explain and likely causes do the reading but are asked for, and Explain
+   needs a model provider, which an offline install has not got: a local
+   model, or the evidence without the AI text, is the gap.
+5. **Fixes from runbooks** (rollback, restart, scale up) run with the
+   person's own Kubernetes rights, or alone for the ones allowed. Acting is
+   Boop's side of the split; vigil's part would be the evidence and a link.
+6. **An MCP server** for coding agents, reading plus fixes a person
+   approves. Parked by the owner (below).
+7. Smaller: multi-step API and gRPC health checks beside the HTTP, TCP and
+   certificate probes; OTLP over gRPC (state.md, Not built); hosts sending
+   through the OpenTelemetry Collector shown with the agents' hosts;
+   importing another tool's dashboards and monitors (cut above for alert
+   catalogs; dashboards not discussed); an offline image and chart bundle.
+
+Where vigil is ahead: runtime security, fleet profiles with staged rollout,
+its own authority, incidents, on-call and status pages, the Claude Code
+module, explanations citing evidence, and its footprint.
+
 ## Parked (owner, 2026-11-01)
 
 - **Read-only MCP server.** Not now: it is not clear yet whether AI tools
