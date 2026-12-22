@@ -16,6 +16,19 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Added
 
+- **Modules**: add-on programs the agent starts and supervises, from a
+  catalog compiled into the agent. A profile asks for one (`modules:`), the
+  host's own file allows it (`modules_allow:`); the agent checks the
+  program's owner, permissions and, for a program from elsewhere, its
+  SHA-256 before every start, runs it as an unprivileged user with only the
+  capabilities its catalog entry names, restarts it with backoff, and shows
+  its state on the Fleet page. `vigil-agent module list | install NAME`.
+  [Modules](docs/modules.md)
+- **Traces without code changes**: the `obi` module runs OpenTelemetry eBPF
+  Instrumentation v1.0.0, whose spans of HTTP, gRPC, SQL and other requests
+  go through the agent like an application's own.
+- `vigil-module-gpu`: the GPU collector as a module.
+
 - **Single sign-on** through an OpenID Connect provider (Users → Single
   sign-on): "Sign in with …" on the sign-in page, the authorization code
   flow with PKCE, the role set from the provider's groups at every sign-in,

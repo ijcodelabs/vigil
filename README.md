@@ -75,6 +75,11 @@ large fleets. Expect rough edges, and please say what you find.
 - **Metrics**: host and container figures, Prometheus scraping (static
   lists, Kubernetes pods by annotation, tokens kept in a file on the host),
   process groups, systemd units, GPUs, CPU temperatures, OpenTelemetry (OTLP).
+- **Traces without changing the application**: the `obi` module (OpenTelemetry
+  eBPF Instrumentation) makes spans of a host's HTTP, gRPC, SQL and other
+  requests from the kernel. Modules are add-on programs the agent starts,
+  checks and watches; a profile asks for one, the host's own file allows it.
+  [Modules](docs/modules.md)
 - **Logs**: files, journald, Docker containers, Kubernetes pods and events,
   with parsing templates. A log volume page shows who writes the most, and
   lines not worth keeping are dropped by a rule you preview first.
@@ -255,6 +260,7 @@ pages under `/docs/` (the **Docs** link in the interface).
 | [Explore](docs/explore.md) | PromQL and LogsQL with examples, saved queries |
 | [Dashboards](docs/dashboards.md) | panels, variables, editing |
 | [Services and traces](docs/apm.md) | OpenTelemetry as the APM |
+| [Modules](docs/modules.md) | add-on programs the agent runs: traces without code changes (eBPF), GPUs |
 | [GPUs and AI machines](docs/gpu.md) | NVIDIA and AMD GPUs: use, memory, health |
 | [AI costs](docs/finops.md) | tokens, GPU hours, one cost metric |
 | [Claude Code](docs/claude-code.md) | cost, sessions, audit trail |

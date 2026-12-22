@@ -9,6 +9,10 @@ vigil then shows, per service: how many requests, how many failed, how long
 they took, which operations, what the service depends on, and single
 requests as a trace through every service they touched.
 
+A service you cannot or do not want to change can be traced from the
+kernel instead: the [`obi` module](modules.md#obi-traces-without-code-changes)
+makes spans of its requests with no instrumentation at all.
+
 ## Switch it on
 
 In a profile (or the agent's own file):

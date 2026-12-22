@@ -163,6 +163,9 @@ func (a *Agent) selfMetrics(context.Context) ([]model.Sample, error) {
 		hash = "local"
 	}
 	add("vigil_agent_info", 1, "version", a.version, "config", hash)
+	if a.mods != nil {
+		a.mods.metrics(add)
+	}
 
 	// What the agent itself costs the host.
 	if v, ok := cpuSeconds(); ok {

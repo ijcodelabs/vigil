@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -67,6 +68,7 @@ type Agent struct {
 	// not know (from a newer server): skipped, the rest applied.
 	remoteSkipped []string
 	eventsErr     string // why runtime events are off although configured
+	mods          *modules
 	// images lists the images of running containers, when the current
 	// config has Docker switched on.
 	images func() []string
@@ -168,6 +170,8 @@ func (a *Agent) Run(ctx context.Context) {
 		go a.sendLoop(ctx, s)
 	}
 
+	a.mods = newModules(a.cfg, a.log)
+	defer a.mods.stopAll()
 	cur := &a.cfg.Collection
 	updates := make(chan *config.Collection, 1)
 	if *a.cfg.RemoteConfig {
@@ -308,8 +312,13 @@ func (a *Agent) collect(ctx context.Context, col *config.Collection) {
 	if pm := procmetrics.New(col.Processes); pm.Active() {
 		c.Sources = append(c.Sources, collect.Source{Name: "processes", Collect: pm.Collect})
 	}
-	// GPUs: on wherever one can be read, unless the config says no.
-	if g := col.GPU; g.Enabled == nil || *g.Enabled {
+	// GPUs: on wherever one can be read, unless the config says no, or
+	// the GPU module reads them instead.
+	gpuModule := false
+	if mod, ok := col.Modules["gpu"]; ok && !config.Off(mod.Enabled) && slices.Contains(a.cfg.ModulesAllow, "gpu") {
+		gpuModule = true
+	}
+	if g := col.GPU; !gpuModule && (g.Enabled == nil || *g.Enabled) {
 		gc := gpu.New()
 		gc.Processes = g.Processes == nil || *g.Processes
 		gc.ContainerNames = func() map[string]string {
@@ -460,16 +469,7 @@ func (a *Agent) collect(ctx context.Context, col *config.Collection) {
 			// Spans go on as the application sent them. They share the
 			// byte allowance of the logs, so a chatty application cannot
 			// send without bound.
-			rcv.Spans = func(payload []byte) error {
-				if !a.limits.traceBytes(len(payload)) {
-					return nil // dropped and counted; telling the SDK to retry would only repeat it
-				}
-				var buf bytes.Buffer
-				zw := gzip.NewWriter(&buf)
-				zw.Write(payload)
-				zw.Close()
-				return a.enqueue(a.traces, buf.Bytes())
-			}
+			rcv.Spans = a.spoolSpans
 		}
 		// Certificates from the server's authority: the endpoint's own, and
 		// which clients are current (memory/context/identity.md).
@@ -487,8 +487,48 @@ func (a *Agent) collect(ctx context.Context, col *config.Collection) {
 			}
 		})
 	}
+	if a.mods != nil {
+		sinks := moduleSinks{samples: func(batch []model.Sample) {
+			for i := range batch {
+				if batch[i].Labels == nil {
+					batch[i].Labels = map[string]string{}
+				}
+				maps.Copy(batch[i].Labels, col.Labels)
+			}
+			emitSamples(batch)
+		}}
+		if red.Active() {
+			sinks.redact = red.String
+		}
+		// Spans from a module take the traces settings of the OTLP
+		// endpoint (sampling, slower-than), whether or not that is on.
+		if t := col.OTLP.Traces; t.Enabled == nil || *t.Enabled {
+			sinks.traces = otlp.TraceOptions{Sample: 1, SlowerThan: t.SlowerThan.Std()}
+			if t.Sample != nil {
+				sinks.traces.Sample = *t.Sample
+			}
+			sinks.spans = a.spoolSpans
+		}
+		// A module outlives this config: it is told about the new one,
+		// and restarted only if its own settings changed.
+		a.mods.apply(context.WithoutCancel(ctx), col.Modules, sinks)
+	}
 	c.Run(ctx)
 	wg.Wait() // sources spool what they already read, probes detach
+}
+
+// spoolSpans queues an OTLP trace request for the server, within the byte
+// allowance shared with the logs, so a chatty sender cannot send without
+// bound.
+func (a *Agent) spoolSpans(payload []byte) error {
+	if !a.limits.traceBytes(len(payload)) {
+		return nil // dropped and counted; telling the SDK to retry would only repeat it
+	}
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	zw.Write(payload)
+	zw.Close()
+	return a.enqueue(a.traces, buf.Bytes())
 }
 
 func (a *Agent) setEventsErr(msg string) {
@@ -535,6 +575,11 @@ func (a *Agent) pollConfig(ctx context.Context, cache string, updates chan<- *co
 		}
 		if len(skipped) > 0 {
 			body["config_skipped"] = skipped
+		}
+		if a.mods != nil {
+			if mods := a.mods.report(); len(mods) > 0 {
+				body["modules"] = mods
+			}
 		}
 		if inv == nil || time.Since(invTaken) > min(5*time.Minute, 10*a.PollEvery) {
 			inv, _ = json.Marshal(inventory.Collect(ctx, images))

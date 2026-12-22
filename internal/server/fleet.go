@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ijcodelabs/vigil/internal/facts"
 	"github.com/ijcodelabs/vigil/internal/fleet"
@@ -42,11 +43,12 @@ type fleetState struct {
 	inventory map[string]*model.Inventory // what runs on each agent's host
 	detected  map[string][]string         // agent id -> integrations its inventory shows
 
-	rollouts map[string]*rollout     // profile -> the rollout of its latest change
-	isStable map[*fleet.Profile]bool // the earlier versions kept for those rollouts
-	polls    map[string]uint64       // agent id -> how often it has polled since the server started
-	seen     map[string]time.Time    // agent id -> its last poll
-	skipped  map[string][]string     // agent id -> settings it skipped in its managed config
+	rollouts map[string]*rollout      // profile -> the rollout of its latest change
+	isStable map[*fleet.Profile]bool  // the earlier versions kept for those rollouts
+	polls    map[string]uint64        // agent id -> how often it has polled since the server started
+	seen     map[string]time.Time     // agent id -> its last poll
+	skipped  map[string][]string      // agent id -> settings it skipped in its managed config
+	modules  map[string][]FleetModule // agent id -> the modules its config asks for, as it last said
 }
 
 // setAttrs recomputes what selectors see for one agent: its labels and
@@ -98,6 +100,20 @@ type FleetAgent struct {
 	Limited []string `json:"limited,omitempty"`
 	// Rollouts names the profiles whose change this agent got ahead of the others.
 	Rollouts []string `json:"rollouts,omitempty"`
+	// Modules are the modules its config asks for and what became of each.
+	Modules []FleetModule `json:"modules,omitempty"`
+}
+
+// FleetModule is one module as an agent reports it: state is not_allowed,
+// unknown, unsupported, missing, starting, running, healthy, degraded or
+// failed.
+type FleetModule struct {
+	Name     string    `json:"name"`
+	State    string    `json:"state"`
+	Message  string    `json:"message,omitempty"`
+	Version  string    `json:"version,omitempty"`
+	Restarts int       `json:"restarts,omitempty"`
+	Since    time.Time `json:"since"`
 }
 
 // loadFleet reads profiles and agent attributes into memory, migrating
@@ -132,6 +148,7 @@ func (s *Server) loadFleet() error {
 	f.inventory, f.detected = map[string]*model.Inventory{}, map[string][]string{}
 	f.rollouts, f.isStable = map[string]*rollout{}, map[*fleet.Profile]bool{}
 	f.polls, f.seen, f.skipped = map[string]uint64{}, map[string]time.Time{}, map[string][]string{}
+	f.modules = map[string][]FleetModule{}
 	if err := s.reloadCatalog(); err != nil {
 		return err
 	}
@@ -352,6 +369,7 @@ func (s *Server) handleAgents(w http.ResponseWriter, _ *http.Request) {
 			attrs = fleet.Attributes(a.ID, nil, nil)
 		}
 		fa.ConfigSkipped = f.skipped[a.ID]
+		fa.Modules = f.modules[a.ID]
 		rep := reports[a.ID]
 		want := ""
 		res, rerr := f.current(a.ID, attrs)
@@ -695,6 +713,7 @@ func (s *Server) handleAgentConfig(w http.ResponseWriter, r *http.Request) {
 		ConfigHash    string            `json:"config_hash"`
 		ConfigError   string            `json:"config_error"`
 		ConfigSkipped []string          `json:"config_skipped"`
+		Modules       []FleetModule     `json:"modules"`
 		// Inventory is sent only when it changed since the agent last sent it.
 		Inventory *model.Inventory `json:"inventory"`
 	}
@@ -741,6 +760,19 @@ func (s *Server) handleAgentConfig(w http.ResponseWriter, r *http.Request) {
 	} else {
 		delete(f.skipped, id)
 	}
+	if len(in.Modules) > 20 {
+		in.Modules = in.Modules[:20]
+	}
+	for i := range in.Modules {
+		mod := &in.Modules[i]
+		mod.Name, mod.State = cutText(mod.Name, 40), cutText(mod.State, 20)
+		mod.Message, mod.Version = cutText(mod.Message, 300), cutText(mod.Version, 60)
+	}
+	if len(in.Modules) > 0 {
+		f.modules[id] = in.Modules
+	} else {
+		delete(f.modules, id)
+	}
 	res, rerr := f.current(id, f.attrs[id])
 	f.mu.Unlock()
 
@@ -783,4 +815,15 @@ func (s *Server) handleAgentConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/yaml")
 	io.WriteString(w, res.YAML)
+}
+
+// cutText shortens what an agent sends to at most n bytes, on a rune boundary.
+func cutText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

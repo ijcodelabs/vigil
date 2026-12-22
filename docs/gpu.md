@@ -75,6 +75,11 @@ avg(avg_over_time(gpu_utilization_ratio[1d]))
 Idle GPUs are usually the largest avoidable cost of an AI fleet; see
 [AI costs](finops.md) for putting a price on them.
 
+## As a module
+
+The same reading can run as a separate program, `vigil-module-gpu`, which
+the agent starts and watches: see [Modules](modules.md#gpu-the-gpu-collector-as-a-module).
+
 ## In containers and on Kubernetes
 
 The agent needs `nvidia-smi` where it runs. As a host service that is

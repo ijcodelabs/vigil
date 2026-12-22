@@ -20,6 +20,7 @@ func usage() {
   vigil-agent [-config /etc/vigil/agent.yaml]   run the agent
   vigil-agent enroll -server URL -token T [-ca-pin sha256:...] [-id NAME] [-label k=v]   enrol this host and write its agent config
   vigil-agent events [-config /etc/vigil/agent.yaml]   print runtime events as they happen (Linux, root)
+  vigil-agent module list | install NAME   the modules this agent knows; fetch one, checked against the catalog
   vigil-agent claude-hook [-endpoint http://127.0.0.1:4318] [-content]   a Claude Code hook: one audit line per call to the agent
   vigil-agent version`)
 	os.Exit(2)
@@ -52,6 +53,8 @@ func main() {
 		err = agentcli.Agent(ctx, *cfgPath, log)
 	case "enroll":
 		err = agentcli.Enroll(ctx, args)
+	case "module":
+		err = agentcli.Module(ctx, args)
 	case "events":
 		fs.Parse(args)
 		err = agentcli.Events(ctx, *cfgPath, log)

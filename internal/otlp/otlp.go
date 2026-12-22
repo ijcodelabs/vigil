@@ -50,6 +50,9 @@ var resourceLabels = map[string]string{
 // Receiver serves /v1/metrics, /v1/logs and /v1/traces.
 type Receiver struct {
 	Listen string
+	// Listener, if set, is used instead of listening on Listen (a module's
+	// private endpoint, whose address must be known before it starts).
+	Listener net.Listener
 	// TokensFile, if set, is a file of "name token" lines: only requests
 	// with one of those bearer tokens are taken, and what they send is
 	// stamped emitter=<name>, which a sender cannot set itself.
@@ -119,9 +122,12 @@ func (r *Receiver) Run(ctx context.Context) error {
 	if tokens != nil || r.ClientCerts != "" {
 		handler = r.authenticate(tokens, handler)
 	}
-	ln, err := net.Listen("tcp", r.Listen)
-	if err != nil {
-		return fmt.Errorf("OTLP endpoint: %w", err)
+	ln := r.Listener
+	if ln == nil {
+		var err error
+		if ln, err = net.Listen("tcp", r.Listen); err != nil {
+			return fmt.Errorf("OTLP endpoint: %w", err)
+		}
 	}
 	getCert := r.GetCertificate
 	if r.CertFile != "" {
