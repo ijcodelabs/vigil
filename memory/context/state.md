@@ -2521,10 +2521,17 @@ Item 4 of gaps.md's second comparison.
 - Checked: unit tests (decoder against a request built from the schema,
   folding, server ingest and the source rule, receiver path, config) and
   the UI in the browser with rows posted to the VM server.
-- Not run yet: the real profiler in the VM (auto mode refused running the
-  downloaded binary as root; waiting for the owner). So the capability list
-  is unverified, and so is the decoder against real profiler output.
-- Not done: native symbolisation (frames show file+offset), off-CPU
+- Real run in the Lima VM (arm64, kernel 6.8), approved by the owner:
+  installed with `module install profiler` (both hashes), ran as nobody
+  with the catalog's capabilities. It needed CAP_SYSLOG (kallsyms
+  addresses, kptr_restrict=1); with it, a busy Python process showed as
+  `python3.12` with `<module>;fib;…` frames, at about 1% CPU and 130 MB
+  RSS for the profiler. Found on real data: v0.166 sends no resource or
+  process attributes (only thread.name/id, cpu), so the program is the
+  outermost non-library frame's file, else the thread name; unsymbolised
+  native frames are named by file alone and merged when adjacent (with
+  offsets one Python stack split into dozens of bars).
+- Not done: native symbolisation (frames show their file), off-CPU
   profiles (the probe exists, not switched on), linking a span to its
   stacks, diffing two ranges.
 

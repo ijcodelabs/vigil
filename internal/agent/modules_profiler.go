@@ -30,7 +30,7 @@ func profilerConfig(settings map[string]string, endpoint string) ([]byte, error)
 	}
 	return yaml.Marshal(map[string]any{
 		"receivers": map[string]any{"profiling": map[string]any{"samples_per_second": rate}},
-		"exporters": map[string]any{"otlphttp": map[string]any{
+		"exporters": map[string]any{"otlp_http": map[string]any{
 			"endpoint":    endpoint,
 			"compression": "gzip",
 			"headers":     map[string]string{"Authorization": "Bearer ${env:VIGIL_MODULE_TOKEN}"},
@@ -41,7 +41,7 @@ func profilerConfig(settings map[string]string, endpoint string) ([]byte, error)
 				"logs":    map[string]any{"level": "warn"},
 			},
 			"pipelines": map[string]any{"profiles": map[string]any{
-				"receivers": []string{"profiling"}, "exporters": []string{"otlphttp"},
+				"receivers": []string{"profiling"}, "exporters": []string{"otlp_http"},
 			}},
 		},
 	})

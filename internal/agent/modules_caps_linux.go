@@ -7,7 +7,7 @@ import (
 
 var capNumbers = map[string]uintptr{
 	"CAP_DAC_READ_SEARCH": 2, "CAP_NET_ADMIN": 12, "CAP_NET_RAW": 13, "CAP_SYS_PTRACE": 19,
-	"CAP_SYS_ADMIN": 21, "CAP_SYS_RESOURCE": 24, "CAP_PERFMON": 38, "CAP_BPF": 39, "CAP_CHECKPOINT_RESTORE": 40,
+	"CAP_SYS_ADMIN": 21, "CAP_SYSLOG": 34, "CAP_SYS_RESOURCE": 24, "CAP_PERFMON": 38, "CAP_BPF": 39, "CAP_CHECKPOINT_RESTORE": 40,
 }
 
 // capsFor gives the module exactly its catalog's capabilities, as ambient

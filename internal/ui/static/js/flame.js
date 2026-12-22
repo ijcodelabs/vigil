@@ -42,10 +42,11 @@ export function flameRows(focus, path, minShare = 0.002) {
 }
 
 // A stable colour per frame: warm for code, blue for the kernel, grey for
-// native frames without a name (file+offset).
+// native frames named only by their file (a shared library; older rows
+// also carry the offset).
 function color(name) {
   if (name.endsWith(' [k]')) return 'hsl(210, 55%, 62%)';
-  if (/\+0x[0-9a-f]+$/.test(name)) return 'hsl(30, 8%, 62%)';
+  if (/\+0x[0-9a-f]+$|\.so(\.[0-9.]+)?$/.test(name)) return 'hsl(30, 8%, 62%)';
   let h = 0;
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
   return `hsl(${10 + (h % 40)}, ${60 + (h % 20)}%, ${55 + (h % 12)}%)`;
@@ -109,7 +110,7 @@ export function Profile({ name, range, win }) {
           }}>${b.w > 0.02 ? b.node.name : ''}</div>`)}</div>`)}
     </div>
     <p class="muted">Every process of this service, sampled from the kernel by the <code>profiler</code> module; widths are shares of${' '}
-      ${unit}. Click a frame to look only at what runs under it. Native code shows as file+offset. <a href="/docs/modules#profiler-continuous-profiling" target="_blank" rel="noopener">How</a></p>`;
+      ${unit}. Click a frame to look only at what runs under it. Native code is not named on the host and shows as its file (<code>libc.so.6</code>). <a href="/docs/modules#profiler-continuous-profiling" target="_blank" rel="noopener">How</a></p>`;
 }
 
 // parent finds the bar in the row above whose children include node.

@@ -200,12 +200,18 @@ func (d *dictionary) mappingName(i int64) string {
 		n, _ := strconv.ParseInt(m[1:], 10, 64)
 		m = d.str(n)
 	}
+	if m == "" {
+		return "" // the kernel, or code with no file
+	}
 	return path.Base(m)
 }
 
-func (d *dictionary) frame(i int32) string {
+// frame names a location. Native code is not symbolised on the host, so
+// it is named by its file alone (native true): an offset says nothing to
+// a reader, splits one function into many bars, and multiplies the rows.
+func (d *dictionary) frame(i int32) (name string, native bool) {
 	if i < 0 || int(i) >= len(d.locations) {
-		return "?"
+		return "?", true
 	}
 	l := d.locations[i]
 	kind := ""
@@ -217,20 +223,19 @@ func (d *dictionary) frame(i int32) string {
 	if l.fn >= 0 && l.fn < int64(len(d.functions)) {
 		if name := d.str(d.functions[l.fn].name); name != "" {
 			if kind == "kernel" {
-				return cut(name, 200) + " [k]"
+				return cut(name, 200) + " [k]", false
 			}
-			return cut(name, 200)
+			return cut(name, 200), false
 		}
 	}
-	// Native code is not named on the host: the file and the offset in it.
 	m := d.mappingName(l.mapping)
-	if m == "" || m == "." {
+	if m == "" {
 		m = kind
 	}
 	if m == "" {
 		m = "?"
 	}
-	return cut(m, 120) + "+0x" + strconv.FormatUint(l.address, 16)
+	return cut(m, 120), true
 }
 
 func (d *dictionary) resource(b []byte, out []Sample) ([]Sample, error) {
@@ -258,8 +263,8 @@ func (d *dictionary) resource(b []byte, out []Sample) ([]Sample, error) {
 		return out, err
 	}
 	base := Sample{Service: res["service.name"], Process: res["process.executable.name"], Container: res["container.id"]}
-	if base.Process == "" {
-		base.Process = path.Base(res["process.executable.path"])
+	if p := res["process.executable.path"]; base.Process == "" && p != "" {
+		base.Process = path.Base(p)
 	}
 	for _, sc := range scopes {
 		err := fields(sc, func(num protowire.Number, typ protowire.Type, v []byte, _ uint64) error {
@@ -335,28 +340,74 @@ func (d *dictionary) profile(b []byte, base Sample, out []Sample) ([]Sample, err
 		if s.Value <= 0 || stack < 0 || stack >= int64(len(d.stacks)) {
 			continue
 		}
+		thread := ""
 		for _, a := range attrs {
-			if k, v := d.attr(a); k == "service.name" && v != "" {
-				s.Service = v
+			switch k, v := d.attr(a); k {
+			case "service.name":
+				if v != "" {
+					s.Service = v
+				}
+			case "container.id":
+				if v != "" {
+					s.Container = v
+				}
+			case "thread.name":
+				thread = v
 			}
+		}
+		locs := d.stacks[stack]
+		// The profiler (v0.166) sends no process attributes: the program
+		// is the outermost native frame that is not a shared library
+		// (_start of the executable; start_thread in libc for other
+		// threads, which goes on to the next), else the thread's name.
+		if s.Process == "" {
+			s.Process = d.executable(locs)
+		}
+		if s.Process == "" {
+			s.Process = thread
 		}
 		if s.Service == "" {
 			s.Service = s.Process
 		}
-		locs := d.stacks[stack]
 		// Locations come leaf first; a flame graph reads from the root.
 		frames := make([]string, 0, min(len(locs), MaxFrames))
+		prevNative := ""
 		for i := len(locs) - 1; i >= 0; i-- {
 			if len(frames) == MaxFrames/2 && i >= MaxFrames/2 {
 				frames = append(frames, "…")
 				i = MaxFrames/2 - 1
 			}
-			frames = append(frames, d.frame(locs[i]))
+			name, native := d.frame(locs[i])
+			if native && name == prevNative {
+				continue // several unnamed frames of one file are one
+			}
+			prevNative = ""
+			if native {
+				prevNative = name
+			}
+			frames = append(frames, name)
 		}
 		s.Frames = frames
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+// executable is the file of the outermost frame, root first, that is
+// neither the kernel nor a shared library.
+func (d *dictionary) executable(locs []int32) string {
+	for i := len(locs) - 1; i >= 0; i-- {
+		l := locs[i]
+		if l < 0 || int(l) >= len(d.locations) {
+			continue
+		}
+		m := d.mappingName(d.locations[l].mapping)
+		if m == "" || strings.Contains(m, ".so") || strings.HasPrefix(m, "[") {
+			continue
+		}
+		return m
+	}
+	return ""
 }
 
 func keyValue(b []byte) (key, value string) {
