@@ -2535,6 +2535,39 @@ Item 4 of gaps.md's second comparison.
   profiles (the probe exists, not switched on), linking a span to its
   stacks, diffing two ranges.
 
+## Investigations (built 2026-12-22)
+
+Item 4 of the 2026-12-22 comparison in gaps.md: every alert investigated
+at once with no model. `internal/server/investigate.go`.
+
+- Alertmanager got a `Firing` hook (called in Send for alerts not ended)
+  and `AddAnnotations`. The first send of an episode (incident key + start
+  within 2 min) starts a run in the background, 4 at once, at most 30
+  automatic ones per 10 minutes. When done, its one line is put on the
+  alert Alertmanager already holds, so the first message (after
+  group_wait) carries it; Annotate keeps it on later sends. After a
+  restart an episode's stored run is read back, not run again.
+- A run: the incident's evidence bundle (local, as for likely causes),
+  likely causes, what degraded (15 min against the hour before: service
+  error share and p95 from span metrics with 20+ requests, checks, agents
+  silent, containers stopped or restarted, OOM kills, pressure) and what
+  changed (new service_version / image / agent version for something seen
+  before, profile versions in 6 h, new or regressed error issues,
+  incidents started in the hour before). Own host/service first, 12 each.
+  Stored in table `investigations` with the evidence, pruned with
+  incidents (30 days). Explain gets the findings as one evidence item.
+- UI: Investigation panel in the incident dialog (Run again /
+  Investigate for any viewer; old incidents fall back to the on-the-spot
+  likely causes).
+- Checked in the Lima VM with a real ContainerDown (a container crashing
+  with "connection refused" in its logs): line on the alert "Likely: The
+  program crashed · Degraded: Container inv-shop on docker restarted 6
+  times", panel and Run again in the browser. Alerts went to receiver
+  `none` there; the line in a real Telegram/email message is not seen yet.
+- Not done: a local model provider for Explain (owner: later, separate);
+  degraded checks on Kubernetes objects and HAProxy backends; using the
+  service map to mark callers/callees as related.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Status page email

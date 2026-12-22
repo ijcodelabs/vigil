@@ -75,6 +75,7 @@ func (s *Server) startAlerting() error {
 	s.loadServiceInfo()
 	s.loadOncall()
 	am.Annotate = s.alertAnnotations
+	am.Firing = s.alertFiring
 	s.am = am
 	conf, err := s.store.Setting(settingAlerting, alerting.DefaultConfig)
 	if err == nil {

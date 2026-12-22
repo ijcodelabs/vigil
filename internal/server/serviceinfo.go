@@ -103,7 +103,7 @@ func (s *Server) serviceAnnotations(labels map[string]string) map[string]string 
 // alertAnnotations is what the server adds to every alert it sends.
 func (s *Server) alertAnnotations(labels map[string]string) map[string]string {
 	out := s.serviceAnnotations(labels)
-	for _, more := range []map[string]string{s.ackAnnotations(labels), s.oncallAnnotations(labels)} {
+	for _, more := range []map[string]string{s.ackAnnotations(labels), s.oncallAnnotations(labels), s.investigationAnnotations(labels)} {
 		for k, v := range more {
 			if out == nil {
 				out = map[string]string{}

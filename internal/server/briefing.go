@@ -51,6 +51,10 @@ func (s *Server) incidentLoop(ctx context.Context) {
 			if err := s.incidents.PruneVerdicts(ctx, now.Add(-verdictKeep)); err != nil && ctx.Err() == nil {
 				s.log.Warn("pruning old verdicts failed", "err", err)
 			}
+			if err := s.store.pruneInvestigations(now.Add(-incidentRetention)); err != nil && ctx.Err() == nil {
+				s.log.Warn("pruning old investigations failed", "err", err)
+			}
+			s.inv.forget(now.Add(-incidentRetention))
 			lastPrune = now
 		}
 		select {

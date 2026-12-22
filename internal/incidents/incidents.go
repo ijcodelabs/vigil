@@ -550,6 +550,12 @@ func (t *Tracker) Around(ctx context.Context, agent string, from, to time.Time) 
 		agent, to.Unix(), from.Unix())
 }
 
+// Started lists the incidents that started between from and to, oldest
+// first.
+func (t *Tracker) Started(ctx context.Context, from, to time.Time, limit int) ([]Incident, error) {
+	return t.list(ctx, `first_seen >= ? AND first_seen < ? ORDER BY first_seen LIMIT ?`, from.Unix(), to.Unix(), limit)
+}
+
 // OfResource lists the incidents of a resource (an SLO's "slo:<name>")
 // that were open at some point since then, newest first.
 func (t *Tracker) OfResource(ctx context.Context, resource string, since time.Time, limit int) ([]Incident, error) {

@@ -88,7 +88,7 @@ export function History({ id, onClose, admin, ai, explain, onOpen }) {
       <p class="muted">${inc.resource} · ${inc.state} · first seen ${new Date(inc.first_seen).toLocaleString()}</p>
       <${VerdictPanel} inc=${inc} admin=${admin} onChange=${reload} />
       <${Related} entities=${data.entities} related=${data.related} onOpen=${onOpen} />
-      <${LikelyCauses} id=${id} />
+      <${Investigation} id=${id} />
       <${Explanations} id=${id} admin=${admin} ai=${ai} start=${explain} />
       <${PortunWork} id=${id} since=${inc.first_seen} />
       ${admin && html`<${Work} inc=${inc} onChange=${reload} />`}
@@ -231,6 +231,60 @@ function PortunWork({ id, since }) {
   return html`<details open style="margin-top: 10px"><summary class="muted" style="cursor: pointer">In Portun: ${data.work_item} (${data.markers.length})</summary>
     <div class="panel flush" style="margin-top: 6px"><table><tbody>${data.markers.map(m => html`<tr>
       <td style="white-space: nowrap">${new Date(m.time).toLocaleString()}</td><td>${m.title}</td></tr>`)}</tbody></table></div></details>`;
+}
+
+// Investigation: what vigil looked at by itself when the alert fired (or
+// when someone asked): likely causes, what degraded and what changed in
+// the hour before. Older incidents and declared ones have none until
+// someone runs it; then the causes are worked out on the spot as before.
+function Investigation({ id }) {
+  const { data, error, reload } = useLoad(() => api(`/api/v1/incidents/${id}/investigation`), [id]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const run = async () => {
+    setBusy(true); setErr(null);
+    try { await api(`/api/v1/incidents/${id}/investigation`, { method: 'POST' }); await reload(); }
+    catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+  if (error) return html`<${ErrorBox} error=${error} />`;
+  if (!data) return null;
+  const inv = data.investigation;
+  const running = busy || data.running;
+  const head = html`<div class="row" style="margin-bottom: 6px"><h3 style="margin: 0">Investigation</h3><span class="spacer"></span>
+    <button class="small" disabled=${running} onClick=${run}>${running ? 'Looking…' : inv ? 'Run again' : 'Investigate'}</button></div>`;
+  if (!inv) return html`<div class="panel" style="margin: 0 0 6px">${head}<${ErrorBox} error=${err} />
+      <p class="muted" style="margin: 0 0 6px">Not investigated yet: vigil does it by itself when an alert fires.</p></div>
+    <${LikelyCauses} id=${id} />`;
+  const findings = (title, list, none) => html`<h4 style="margin: 10px 0 4px">${title}</h4>
+    ${list.length === 0 ? html`<p class="muted" style="margin: 0; font-size: 13px">${none}</p>`
+      : html`<ul class="findings">${list.map(f => html`<li class=${f.related ? 'related' : ''}>
+          ${f.title}${f.at ? html`${' '}<span class="muted">· ${minutesBefore(inv.start, f.at)}</span>` : ''}
+          ${f.detail && html`<div class="muted" style="font-size: 12px">${f.detail}</div>`}</li>`)}</ul>`}`;
+  return html`<div class="panel" style="margin: 0 0 6px">${head}<${ErrorBox} error=${err} />
+    <p style="margin: 0 0 4px"><strong>${inv.summary}</strong></p>
+    <p class="muted" style="margin: 0; font-size: 12px">${inv.trigger === 'alert' ? 'By itself when the alert fired' : `Asked for by ${inv.trigger}`},
+      ${' '}${new Date(inv.at).toLocaleString()}, ${inv.took_seconds < 1 ? 'in under a second' : `in ${inv.took_seconds} s`}. Bold rows are about this incident's own host or service.</p>
+    <h4 style="margin: 10px 0 4px">Likely causes</h4>
+    ${inv.causes.length === 0 ? html`<p class="muted" style="margin: 0; font-size: 13px">No known pattern in the evidence (timeouts, refused
+        credentials, memory, disks, crashes, certificates).</p>`
+      : html`<ol style="margin: 0; padding-left: 20px">${inv.causes.map(c => html`<li style="margin-bottom: 6px">
+        <strong>${c.title}</strong> ${c.score >= 3 ? html`<${Badge} kind="warn">measured<//>` : html`<${Badge}>from log lines<//>`}
+        <div class="muted" style="font-size: 13px">${c.seen.map(s => html`<div>${s}</div>`)}</div>
+        <div style="font-size: 13px"><span class="muted">Check:</span> ${c.check}</div></li>`)}</ol>`}
+    ${findings('What degraded in the quarter hour before', inv.degraded, 'Nothing measurably worse than the hour before: error shares, slow requests, checks, hosts, containers.')}
+    ${findings('What changed before', inv.changed, 'No new versions, images, fleet profiles, new errors or earlier incidents in the hour before.')}
+    ${inv.failed?.length > 0 && html`<p class="muted" style="font-size: 12px; margin: 6px 0 0">Some queries failed: ${inv.failed.join('; ')}</p>`}
+    <details style="margin-top: 8px"><summary class="muted" style="cursor: pointer; font-size: 13px">Evidence as gathered then (${inv.evidence.length} items)</summary>
+      ${inv.evidence.map(e => html`<details style="margin: 4px 0 0 12px"><summary style="cursor: pointer">${e.title}</summary>
+        <pre class="secret" style="user-select: text; max-height: 220px; overflow: auto">${e.text}</pre></details>`)}</details>
+  </div>`;
+}
+
+function minutesBefore(start, at) {
+  const m = Math.round((new Date(start) - new Date(at)) / 60000);
+  if (m < 0) return 'after the start';
+  return m < 1 ? 'just before' : `${m} min before`;
 }
 
 // LikelyCauses: vigil's own patterns over the incident's evidence (a

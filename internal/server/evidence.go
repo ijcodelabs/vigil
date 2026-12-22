@@ -94,6 +94,10 @@ func (s *Server) buildBundle(ctx context.Context, in incidents.Incident, events 
 	b := s.bundleFor(ctx, in, events, false)
 	b.Items = append(b.Items, Evidence{ID: fmt.Sprintf("E%d", len(b.Items)+1), Class: "metadata",
 		Title: "Likely causes by vigil's patterns", Text: clean(causesText(likelyCauses(b)), itemChars)})
+	if inv, found, err := s.store.latestInvestigation(in.Key, in.FirstSeen); err == nil && found {
+		b.Items = append(b.Items, Evidence{ID: fmt.Sprintf("E%d", len(b.Items)+1), Class: "metadata",
+			Title: "vigil's automatic investigation", Text: clean(findingsText(inv), itemChars)})
+	}
 	data, _ := json.Marshal(b.Items)
 	sum := sha256.Sum256(data)
 	b.Hash, b.Bytes = hex.EncodeToString(sum[:8]), len(data)

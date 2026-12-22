@@ -52,10 +52,13 @@ large fleets. Expect rough edges, and please say what you find.
 - **Long-term history** (optional): hourly rollups of AI cost, SLOs,
   hosts and site checks kept for years in a second metric store, next to
   the main store's short retention.
-- **Likely causes** on every incident, without any AI: out of memory,
-  restarts, pressure, certificates, timeouts, refused credentials, full
-  disks, crashes, recent changes, strongest first, each with the one check
-  that settles it.
+- **An investigation of every alert**, at once and without any AI: what
+  degraded and what changed in the hour before (services, checks, hosts,
+  containers, versions, images, profiles, new errors, earlier incidents)
+  and the likely causes (out of memory, restarts, pressure, certificates,
+  timeouts, refused credentials, full disks, crashes), each with the one
+  check that settles it. Kept with the incident, and one line of it in the
+  alert's message.
 - **AI explanations, if you want them**: an admin previews exactly what
   would be sent about an incident, then asks a language model why it
   happened. vigil picks and masks the evidence, every claim in the answer
