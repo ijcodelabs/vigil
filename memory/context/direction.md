@@ -380,7 +380,7 @@ matters. What this slice builds, and what it leaves for later:
 
 Later, not in this slice: artifacts served by the server and signed
 module bundles for offline sites, module downloads staged by a rollout,
-continuous profiling (needs a profile store first), WASM parsers.
+WASM parsers. (Continuous profiling followed the same day, its rows kept in the log store: state.md.)
 
 ### DORA
 

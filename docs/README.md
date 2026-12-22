@@ -41,7 +41,7 @@ events and dashboards. It is a few static Go binaries: the **agent**
 | send from my own program, or connect a gaming PC through GameMon | [Sending from your own software](agent-protocol.md) |
 | look at data | [Explore](explore.md), [Dashboards](dashboards.md), or your own [Grafana](grafana.md) |
 | see how your applications do: requests, errors, latency, traces | [Services and traces](apm.md); set-up for [Python](apm-python.md) and [Go](apm-go.md) |
-| trace services without changing them (eBPF), or run other add-on programs | [Modules](modules.md) |
+| trace and profile services without changing them (eBPF), or run other add-on programs | [Modules](modules.md) |
 | watch GPUs and what AI use costs | [GPUs and AI machines](gpu.md), [AI costs](finops.md) |
 | see what Claude Code costs and does | [Claude Code](claude-code.md) |
 | watch Portun and Portun Jump, and SSH logins that bypass them | [Portun and Portun Jump](portun.md) |

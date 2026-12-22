@@ -28,6 +28,11 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
   Instrumentation v1.0.0, whose spans of HTTP, gRPC, SQL and other requests
   go through the agent like an application's own.
 - `vigil-module-gpu`: the GPU collector as a module.
+- **Continuous profiling**: the `profiler` module runs the OpenTelemetry eBPF
+  profiler v0.166.0; the agent folds its samples into one row per service
+  and stack per minute in the log store (`source=profile`), and each
+  service's page shows a flame graph with zoom and highlighting. Services
+  seen only by the profiler are listed on Services.
 
 - **Single sign-on** through an OpenID Connect provider (Users → Single
   sign-on): "Sign in with …" on the sign-in page, the authorization code

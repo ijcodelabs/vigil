@@ -183,3 +183,25 @@ func TestOBIConfig(t *testing.T) {
 		t.Error("unknown setting taken")
 	}
 }
+
+func TestProfilerConfig(t *testing.T) {
+	b, err := profilerConfig(map[string]string{"samples_per_second": "50"}, "http://127.0.0.1:40000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, want := range []string{"samples_per_second: 50", "endpoint: http://127.0.0.1:40000", "Bearer ${env:VIGIL_MODULE_TOKEN}",
+		"level: none", "receivers:\n                - profiling"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("config lacks %q:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "8888") {
+		t.Error("the collector's metrics port is open")
+	}
+	for _, bad := range []map[string]string{{"samples_per_second": "0"}, {"samples_per_second": "x"}, {"other": "1"}} {
+		if _, err := profilerConfig(bad, "x"); err == nil {
+			t.Errorf("%v taken", bad)
+		}
+	}
+}

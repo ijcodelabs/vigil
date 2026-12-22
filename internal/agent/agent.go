@@ -69,6 +69,7 @@ type Agent struct {
 	remoteSkipped []string
 	eventsErr     string // why runtime events are off although configured
 	mods          *modules
+	profiles      *shipper
 	// images lists the images of running containers, when the current
 	// config has Docker switched on.
 	images func() []string
@@ -124,6 +125,11 @@ func New(cfg *config.Agent, version string, log *slog.Logger) (*Agent, error) {
 	if a.traces, err = open("traces", "/api/v1/traces", "gzip", map[string]string{"Content-Type": "application/x-protobuf"}, 128<<20); err != nil {
 		return nil, err
 	}
+	// Profiles are folded stacks, one row each, stored with the logs but
+	// sent apart: only the server's profile endpoint marks rows as such.
+	if a.profiles, err = open("profiles", "/api/v1/profiles", "gzip", ndjson, 64<<20); err != nil {
+		return nil, err
+	}
 	// A mistake in the local file should stop the agent at startup, not
 	// leave it running with part of its sources.
 	return a, validate(&cfg.Collection)
@@ -166,7 +172,7 @@ func (a *Agent) Run(ctx context.Context) {
 	if cl := a.cfg.Identity.Clients; len(cl) > 0 {
 		go newIdentity(a, "", cl).run(ctx, false)
 	}
-	for _, s := range []*shipper{a.metrics, a.logs, a.events, a.captures, a.traces} {
+	for _, s := range []*shipper{a.metrics, a.logs, a.events, a.captures, a.traces, a.profiles} {
 		go a.sendLoop(ctx, s)
 	}
 
@@ -499,6 +505,9 @@ func (a *Agent) collect(ctx context.Context, col *config.Collection) {
 		}}
 		if red.Active() {
 			sinks.redact = red.String
+		}
+		sinks.profiles = func(rows []model.LogEntry) error {
+			return a.enqueue(a.profiles, logwire.Encode(rows))
 		}
 		// Spans from a module take the traces settings of the OTLP
 		// endpoint (sampling, slower-than), whether or not that is on.

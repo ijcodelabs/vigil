@@ -80,6 +80,9 @@ large fleets. Expect rough edges, and please say what you find.
   requests from the kernel. Modules are add-on programs the agent starts,
   checks and watches; a profile asks for one, the host's own file allows it.
   [Modules](docs/modules.md)
+- **Continuous profiling**: the `profiler` module (OpenTelemetry eBPF profiler)
+  samples every process from the kernel; each service's page shows a flame
+  graph. Profiles are kept as rows of the log store, no extra service.
 - **Logs**: files, journald, Docker containers, Kubernetes pods and events,
   with parsing templates. A log volume page shows who writes the most, and
   lines not worth keeping are dropped by a rule you preview first.
@@ -260,7 +263,7 @@ pages under `/docs/` (the **Docs** link in the interface).
 | [Explore](docs/explore.md) | PromQL and LogsQL with examples, saved queries |
 | [Dashboards](docs/dashboards.md) | panels, variables, editing |
 | [Services and traces](docs/apm.md) | OpenTelemetry as the APM |
-| [Modules](docs/modules.md) | add-on programs the agent runs: traces without code changes (eBPF), GPUs |
+| [Modules](docs/modules.md) | add-on programs the agent runs: traces and profiles without code changes (eBPF), GPUs |
 | [GPUs and AI machines](docs/gpu.md) | NVIDIA and AMD GPUs: use, memory, health |
 | [AI costs](docs/finops.md) | tokens, GPU hours, one cost metric |
 | [Claude Code](docs/claude-code.md) | cost, sessions, audit trail |

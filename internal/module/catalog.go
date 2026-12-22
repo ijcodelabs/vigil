@@ -86,6 +86,32 @@ var catalog = map[string]Entry{
 			},
 		},
 	},
+	// The OpenTelemetry eBPF profiler, as the collector distribution
+	// otelcol-ebpf-profiler (Apache-2.0): every process on the host
+	// sampled from the kernel, with stacks through native code, the kernel
+	// and interpreters (Python, Java, Node.js, Ruby, PHP, .NET, Go). The
+	// hashes are the release's .sha256 files (v0.166.0, 2026-11-24) and of
+	// the binary inside each archive.
+	"profiler": {
+		Name: "profiler", Title: "Continuous profiling (OpenTelemetry eBPF profiler)", Kind: OTLP, Binary: "otelcol-ebpf-profiler",
+		Caps: []string{"CAP_BPF", "CAP_PERFMON", "CAP_SYS_PTRACE", "CAP_DAC_READ_SEARCH", "CAP_SYS_RESOURCE",
+			"CAP_CHECKPOINT_RESTORE"},
+		Signals: []string{"profiles"},
+		Version: "v0.166.0", Source: "https://github.com/open-telemetry/opentelemetry-collector-releases",
+		Linux: true,
+		Downloads: map[string]Download{
+			"amd64": {
+				URL:           "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-ebpf-profiler_0.166.0_linux_amd64.tar.gz",
+				ArchiveSHA256: "d0f999c721d8a3bc8a6f20f822c510fca8cfc40231f497dd09d7d65b7c470bd6",
+				Member:        "otelcol-ebpf-profiler", BinarySHA256: "203080693e81819ab1ba50d5c74be36c24e425e223c1165f4b4f424f632926f6",
+			},
+			"arm64": {
+				URL:           "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-ebpf-profiler_0.166.0_linux_arm64.tar.gz",
+				ArchiveSHA256: "824e0d1c37bde12915a0b4b37666aaae7e7764fc33fef63341fde28097a3a900",
+				Member:        "otelcol-ebpf-profiler", BinarySHA256: "af16e62da24b2e9951bcd83a95748b7a592cb91de3ce8e6fd04874b4b2228a3c",
+			},
+		},
+	},
 }
 
 // Lookup returns a module of the catalog.

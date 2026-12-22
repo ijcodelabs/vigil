@@ -145,7 +145,7 @@ func (a *Agent) selfMetrics(context.Context) ([]model.Sample, error) {
 		}
 		out = append(out, model.Sample{Name: name, Labels: l, Value: v, TS: ts})
 	}
-	for _, s := range []*shipper{a.metrics, a.logs, a.events, a.captures, a.traces} {
+	for _, s := range []*shipper{a.metrics, a.logs, a.events, a.captures, a.traces, a.profiles} {
 		add("vigil_agent_spool_bytes", float64(s.spool.Size()), "signal", s.name)
 	}
 	l := &a.limits

@@ -15,6 +15,7 @@ what the agent's own release says it is.
 | Module | What it does | Kind |
 |---|---|---|
 | `obi` | traces of the services on a host **without changing them** (OpenTelemetry eBPF Instrumentation v1.0.0) | a program from elsewhere, installed with `vigil-agent module install obi` |
+| `profiler` | **continuous profiling**: flame graphs of every process on the host (OpenTelemetry eBPF profiler v0.166.0) | a program from elsewhere, installed with `vigil-agent module install profiler` |
 | `gpu` | the [GPU collector](gpu.md), as a program of its own | ships with vigil (`vigil-module-gpu`) |
 
 `vigil-agent module list` shows them, and whether each is installed and
@@ -127,6 +128,62 @@ What to know:
 - Capabilities given: `CAP_BPF`, `CAP_PERFMON`, `CAP_DAC_READ_SEARCH`,
   `CAP_SYS_PTRACE`, `CAP_CHECKPOINT_RESTORE`, `CAP_NET_RAW`,
   `CAP_SYS_RESOURCE`. Not `CAP_SYS_ADMIN`.
+
+## `profiler`: continuous profiling
+
+The [OpenTelemetry eBPF profiler](https://github.com/open-telemetry/opentelemetry-ebpf-profiler)
+(Apache-2.0, as the collector distribution `otelcol-ebpf-profiler`)
+samples what every CPU of the host is running, about 19 times a second,
+and unwinds the stack through native code, the kernel and interpreters:
+Python, Java, Node.js, Ruby, PHP, .NET, Go. Nothing to change in the
+programs.
+
+It needs Linux 5.10 or later, amd64 or arm64:
+
+```bash
+sudo vigil-agent module install profiler
+```
+
+```yaml
+# a profile
+config:
+  modules:
+    profiler: {}          # settings: samples_per_second (1 to 100, default 19)
+```
+
+plus `modules_allow: [profiler]` in the host's `agent.yaml`.
+
+**Where profiles go.** The agent adds the samples up per service and stack
+and, once a minute, writes one row per distinct stack to the log store
+(VictoriaLogs): the stack in the message, root first, frames joined by
+`;`, and the count in `samples`, with `service`, `process`, `kind` and the
+container's id. No other store is needed. Rows are marked `source=profile`,
+which only the profile endpoint can set; error tracking leaves them out.
+They count against the agent's log limits and are kept as long as logs.
+
+**Where to see them.** A service's page under **Services** gets a
+**Profile** section: a flame graph of the chosen time range, widest frames
+taking the most CPU. Click a frame to look only at what runs under it;
+type in **Highlight frames** to see what share of the time passes through
+a function. Programs that send no traces are listed on **Services** too,
+marked "profile only". The rows can also be read in **Explore → Logs**:
+
+```
+source:=profile service:="shop-api" | stats by (_msg) sum(samples) as n | sort by (n desc)
+```
+
+What to know:
+
+- A service is named after the executable (`python3.12`, `java`): all
+  processes of one executable on a host are one service. A trace's
+  service and a profile's meet on one page only when the names match.
+- Native code is not symbolised on the host: it shows as the file and the
+  offset in it (`libc.so.6+0xe1c4c`). Interpreted and kernel frames
+  (marked `[k]`) carry their names.
+- Capabilities given: `CAP_BPF`, `CAP_PERFMON`, `CAP_SYS_PTRACE`,
+  `CAP_DAC_READ_SEARCH`, `CAP_SYS_RESOURCE`, `CAP_CHECKPOINT_RESTORE`.
+- A window keeps at most 20,000 distinct stacks per host; what is past it
+  is counted in the agent's log, not stored.
 
 ## `gpu`: the GPU collector as a module
 

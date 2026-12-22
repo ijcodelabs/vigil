@@ -26,6 +26,7 @@ import (
 	"github.com/ijcodelabs/vigil/internal/model"
 	"github.com/ijcodelabs/vigil/internal/module"
 	"github.com/ijcodelabs/vigil/internal/otlp"
+	"github.com/ijcodelabs/vigil/internal/profiles"
 	"github.com/ijcodelabs/vigil/internal/promwire"
 )
 
@@ -59,6 +60,8 @@ type moduleSinks struct {
 	spans   func([]byte) error   // nil: traces off
 	traces  otlp.TraceOptions
 	redact  func(string) string
+	// profiles queues folded stack rows for the server.
+	profiles func([]model.LogEntry) error
 }
 
 // modules supervises the module programs a config asks for. It lives as
@@ -573,6 +576,42 @@ func (m *modules) startOTLP(ctx context.Context, e module.Entry, r *modRun, cmd 
 	}
 	rctx, stopRcv := context.WithCancel(ctx)
 	rcvDone := make(chan struct{})
+	var folded sync.WaitGroup
+	if slices.Contains(e.Signals, "profiles") {
+		// The profiler reports every few seconds; its stacks are added up
+		// and written once a minute, a row per distinct stack.
+		folder := &profiles.Folder{}
+		rcv.Profiles = func(batch []profiles.Sample) error { folder.Add(batch); return nil }
+		folded.Add(1)
+		go func() {
+			defer folded.Done()
+			t := time.NewTicker(time.Minute)
+			defer t.Stop()
+			flush := func(now time.Time) {
+				rows, dropped := folder.Flush(now)
+				if dropped > 0 {
+					m.log.Warn("profile stacks past the limit left out", "module", e.Name, "samples", dropped)
+				}
+				m.mu.Lock()
+				queue := m.sinks.profiles
+				m.mu.Unlock()
+				if len(rows) > 0 && queue != nil {
+					if err := queue(rows); err != nil {
+						m.log.Error("profile rows lost", "module", e.Name, "rows", len(rows), "err", err)
+					}
+				}
+			}
+			for {
+				select {
+				case now := <-t.C:
+					flush(now)
+				case <-rctx.Done():
+					flush(time.Now()) // what the window has so far
+					return
+				}
+			}
+		}()
+	}
 	go func() {
 		defer close(rcvDone)
 		if err := rcv.Run(rctx); err != nil {
@@ -583,12 +622,14 @@ func (m *modules) startOTLP(ctx context.Context, e module.Entry, r *modRun, cmd 
 	if err := otlpModuleSetup(e, r.want.Settings, cmd, dir, endpoint, token); err != nil {
 		stopRcv()
 		<-rcvDone
+		folded.Wait()
 		return nil, err
 	}
 	wait, err := m.startProcess(ctx, e, cmd)
 	if err != nil {
 		stopRcv()
 		<-rcvDone
+		folded.Wait()
 		return nil, err
 	}
 	m.setState(e.Name, modRunning, "")
@@ -596,6 +637,7 @@ func (m *modules) startOTLP(ctx context.Context, e module.Entry, r *modRun, cmd 
 		err := wait()
 		stopRcv()
 		<-rcvDone
+		folded.Wait()
 		os.Remove(tokens)
 		return err
 	}, nil
@@ -619,6 +661,20 @@ func otlpModuleSetup(e module.Entry, settings map[string]string, cmd *exec.Cmd, 
 			"OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer "+token,
 			"OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf",
 			"XDG_CACHE_HOME="+filepath.Join(dir, "cache"))
+		return nil
+	case "profiler":
+		cfg, err := profilerConfig(settings, endpoint)
+		if err != nil {
+			return err
+		}
+		path := filepath.Join(dir, "profiler.yaml")
+		if err := os.WriteFile(path, cfg, 0o644); err != nil {
+			return err
+		}
+		cmd.Args = append(cmd.Args, "--feature-gates=+service.profilesSupport", "--config="+path)
+		// The token reaches the config through the environment, so the
+		// file holds none.
+		cmd.Env = append(cmd.Env, "VIGIL_MODULE_TOKEN="+token)
 		return nil
 	}
 	return fmt.Errorf("no setup for OTLP module %q", e.Name)

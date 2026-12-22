@@ -3,6 +3,7 @@ import { Chart, useRange, rangeParams, COLORS, parseLines, Attributes } from './
 import { TimeRange } from './timerange.js';
 import { MapView } from './map.js';
 import { Releases } from './releases.js';
+import { Profile } from './flame.js';
 
 // Services: what applications instrumented with OpenTelemetry report.
 // The numbers come from metrics the agents count from every span; the
@@ -99,8 +100,14 @@ async function loadServices(from, to) {
     apdex(from, to),
   ]);
   const e = by(entry, 'service'), f = by(failed, 'service'), m = by(p50, 'service'), p = by(p95, 'service'), c = by(ai, 'owner');
-  return all.map(r => r.metric.service).sort().map(name => ({
+  // Services the profiler module sees but no spans name (a database, a
+  // program nobody instrumented) are listed too: their page has the profile.
+  const profiled = await api(`/api/v1/profiles/services?start=${Math.floor(from)}&end=${Math.ceil(to)}`).catch(() => []);
+  const names = [...new Set([...all.map(r => r.metric.service), ...profiled.map(r => r.service)])].sort();
+  const traced = new Set(all.map(r => r.metric.service));
+  return names.map(name => ({
     name, rate: (e[name] || 0) / (to - from), errors: pct(f[name], e[name]), p50: m[name], p95: p[name], entry: e[name] > 0, ai: c[name] || 0, apdex: ap[name],
+    profiledOnly: !traced.has(name),
   }));
 }
 
@@ -127,7 +134,7 @@ function ServiceList({ params }) {
           <th style="text-align: right" title="Satisfaction from 0 to 1: requests within T count fully, within 4T half, slower or failed not at all">Apdex</th>
           ${data.some(s => s.ai > 0) && html`<th style="text-align: right" title="Model calls priced with costs.tokens, in the chosen time">AI cost</th>`}</tr></thead>
         <tbody>${data.map(s => html`<tr class="click" onClick=${() => { location.hash = '#/services/' + encodeURIComponent(s.name) + '?' + new URLSearchParams(rangeParams(range)); }}>
-          <td><strong>${s.name}</strong>${!s.entry && html` <span class="muted">only calls out</span>`}</td>
+          <td><strong>${s.name}</strong>${s.profiledOnly ? html` <span class="muted">profile only</span>` : !s.entry && html` <span class="muted">only calls out</span>`}</td>
           <td class="num">${s.entry ? fmtUnit(s.rate, 'ops/s') : '–'}</td>
           <td class="num">${s.entry ? html`<${Badge} kind=${s.errors >= 5 ? 'bad' : s.errors > 0 ? 'warn' : 'ok'}>${s.errors.toFixed(s.errors < 10 ? 1 : 0)}%<//>` : '–'}</td>
           <td class="num">${isFinite(s.p50) ? fmtUnit(s.p50, 'seconds') : '–'}</td>
@@ -444,6 +451,7 @@ function ServiceView({ name, params, admin }) {
             <td class="num">${isFinite(c.avg) ? fmtUnit(c.avg, 'seconds') : '–'}</td></tr>`)}</tbody></table></div>
         ${data.callers.length > 0 && html`<p class="muted">Called by: ${data.callers.map((c, i) => html`${i > 0 && ', '}${svc(c.service)} (${fmtUnit(c.rate, 'ops/s')})`)}</p>`}`}`}
     <${Releases} name=${name} range=${range} win=${win} />
+    <${Profile} name=${name} range=${range} win=${win} />
     <h2 class="section">Traces</h2>
     <div class="row" style="margin-bottom: 10px">
       <label style="margin: 0"><input type="checkbox" checked=${errorsOnly} onChange=${e => setErrorsOnly(e.target.checked)} /> Failed only</label>

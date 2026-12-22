@@ -11,7 +11,9 @@ requests as a trace through every service they touched.
 
 A service you cannot or do not want to change can be traced from the
 kernel instead: the [`obi` module](modules.md#obi-traces-without-code-changes)
-makes spans of its requests with no instrumentation at all.
+makes spans of its requests with no instrumentation at all. Where its time
+goes inside, function by function, the [`profiler` module](modules.md#profiler-continuous-profiling)
+shows as a flame graph on the service's page.
 
 ## Switch it on
 

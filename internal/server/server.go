@@ -282,6 +282,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/write", s.ingest(s.bounded(s.handleWrite)))
 	s.authRoutes(mux)
 	s.fleetRoutes(mux)
+	s.profileRoutes(mux)
 	s.briefingRoutes(mux)
 	s.entityRoutes(mux)
 	s.explainRoutes(mux)
