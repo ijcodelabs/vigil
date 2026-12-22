@@ -15,6 +15,7 @@ import (
 
 	"github.com/ijcodelabs/vigil/internal/logwire"
 	"github.com/ijcodelabs/vigil/internal/model"
+	"github.com/ijcodelabs/vigil/internal/profiles"
 )
 
 const maxLogBatch = 64 << 20 // decompressed
@@ -42,9 +43,10 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	// renamed, so it cannot pass for a detection on the security pages.
 	for i := range entries {
 		for _, m := range []map[string]string{entries[i].Stream, entries[i].Fields} {
-			if m != nil && m["source"] == "security" {
+			// Likewise source=profile, which only /api/v1/profiles sets.
+			if m != nil && (m["source"] == "security" || m["source"] == profiles.Source) {
+				m["exported_source"] = m["source"]
 				delete(m, "source")
-				m["exported_source"] = "security"
 			}
 		}
 	}

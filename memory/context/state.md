@@ -2503,6 +2503,31 @@ Item 4 of gaps.md's second comparison.
   CAP_NET_ADMIN), cosign verification of OBI's bundle (the pinned hash is
   the check), the module programs in the agent's container image.
 
+## Continuous profiling (built 2026-12-22, branch modules/first-slice)
+
+- Store chosen by the owner: VictoriaLogs, no new service. The agent's
+  `profiler` module (otelcol-ebpf-profiler v0.166.0, pinned like obi,
+  otlp kind) sends OTLP profiles to its private endpoint
+  (`/v1development/profiles`); `internal/profiles` decodes them with
+  protowire (schema taken from the collector v0.166 pdata decoder: the
+  dictionary is request-wide) and folds samples per service, process,
+  container, kind and stack. Once a minute the rows (stack in _msg, root
+  first, `;`-joined; `samples`) go through a separate `profiles` spool to
+  `POST /api/v1/profiles`, which alone sets `source=profile` (renamed on
+  /api/v1/logs like `security`); error tracking excludes them.
+- `GET /api/v1/profiles/services` and `/stacks` (LogsQL stats, top 5000
+  stacks plus an "other" entry); `flame.js` draws an icicle on the
+  service page with zoom and highlight; profile-only services are listed.
+- Checked: unit tests (decoder against a request built from the schema,
+  folding, server ingest and the source rule, receiver path, config) and
+  the UI in the browser with rows posted to the VM server.
+- Not run yet: the real profiler in the VM (auto mode refused running the
+  downloaded binary as root; waiting for the owner). So the capability list
+  is unverified, and so is the decoder against real profiler output.
+- Not done: native symbolisation (frames show file+offset), off-CPU
+  profiles (the probe exists, not switched on), linking a span to its
+  stacks, diffing two ranges.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Status page email

@@ -437,7 +437,7 @@ func (s *Server) errorsOn() bool {
 // errorFilter is the LogsQL that finds error lines. Security detections
 // have their own alerts and are left out.
 func (s *Server) errorFilter() string {
-	f := `(` + errorLevels + ` OR ` + unlevelled + `) -source:=security`
+	f := `(` + errorLevels + ` OR ` + unlevelled + `) -source:=security -source:=profile`
 	if extra := strings.TrimSpace(s.cfg.ErrorTracking.Filter); extra != "" {
 		f += ` (` + extra + `)`
 	}

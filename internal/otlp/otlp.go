@@ -33,6 +33,7 @@ import (
 
 	"github.com/ijcodelabs/vigil/internal/model"
 	"github.com/ijcodelabs/vigil/internal/otlpwire"
+	"github.com/ijcodelabs/vigil/internal/profiles"
 )
 
 const maxBody = 16 << 20
@@ -75,7 +76,10 @@ type Receiver struct {
 	// spans go to Metrics.
 	Spans  func(otlpRequest []byte) error
 	Traces TraceOptions
-	Log    *slog.Logger
+	// Profiles receives OTLP profiles (/v1development/profiles), decoded
+	// into stacks; nil leaves the path unserved.
+	Profiles func([]profiles.Sample) error
+	Log      *slog.Logger
 	// DropLabels are metric labels (as stored) left out of every point.
 	DropLabels map[string]bool
 	// DropAttributes are log record attributes (as stored) left out of
@@ -249,7 +253,31 @@ func (r *Receiver) Handler() http.Handler {
 		}
 		reply(w)
 	})
+	mux.HandleFunc("POST /v1development/profiles", func(w http.ResponseWriter, req *http.Request) {
+		if r.Profiles == nil {
+			http.NotFound(w, req)
+			return
+		}
+		in := &profileRequest{}
+		if !read(w, req, in) {
+			return
+		}
+		if len(in.samples) > 0 {
+			if err := r.Profiles(in.samples); err != nil {
+				http.Error(w, "could not queue the profiles", http.StatusServiceUnavailable)
+				return
+			}
+		}
+		reply(w)
+	})
 	return mux
+}
+
+type profileRequest struct{ samples []profiles.Sample }
+
+func (p *profileRequest) Unmarshal(b []byte) (err error) {
+	p.samples, err = profiles.Decode(b)
+	return err
 }
 
 func read(w http.ResponseWriter, req *http.Request, into interface{ Unmarshal([]byte) error }) bool {
