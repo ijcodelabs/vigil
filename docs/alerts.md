@@ -1136,8 +1136,8 @@ Put it in your message template to use it, for example in a Telegram
 ```
 
 The annotation `investigation` is one line of what vigil found when the
-alert fired: the likeliest cause, what degraded and what changed just
-before ([Investigation](home.md#investigation)). Add
+alert fired: the likeliest cause, what degraded and what changed in the
+alert's own service or container just before ([Investigation](home.md#investigation)). Add
 `{{ with .Annotations.investigation }}{{ . }}{{ end }}` to the template to
 send it along.
 

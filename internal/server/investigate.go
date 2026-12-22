@@ -49,7 +49,11 @@ type Finding struct {
 	Detail  string    `json:"detail,omitempty"`
 	At      time.Time `json:"at,omitzero"`
 	Related bool      `json:"related"` // the same host or service as the incident
-	Score   int       `json:"score"`   // 3 measured and clear, 2 likely relevant, 1 background
+	// Own: about the incident's own service, or its own container. Only
+	// such a change goes into the summary line: a change elsewhere on the
+	// same host is often unrelated, and the line is read without context.
+	Own   bool `json:"own,omitempty"`
+	Score int  `json:"score"` // 3 measured and clear, 2 likely relevant, 1 background
 }
 
 // Investigation is what one run found.
@@ -280,7 +284,7 @@ func (s *Server) investigate(ctx context.Context, in incidents.Incident, trigger
 	b := s.bundleFor(ctx, in, events, true)
 	inv := Investigation{Key: in.Key, Start: in.FirstSeen, Trigger: trigger,
 		Causes: likelyCauses(b), Evidence: b.Items}
-	rel := relation{agent: in.Agent, service: incidentService(in)}
+	rel := relation{agent: in.Agent, service: incidentService(in), container: in.Labels["container"]}
 	inv.Degraded, inv.Failed = s.degraded(ctx, in.FirstSeen, rel)
 	changed, failed := s.changed(ctx, in, rel)
 	inv.Changed, inv.Failed = changed, append(inv.Failed, failed...)
@@ -305,7 +309,14 @@ func incidentService(in incidents.Incident) string {
 
 // relation says which findings are about the incident's own host or
 // service, so they come first.
-type relation struct{ agent, service string }
+type relation struct{ agent, service, container string }
+
+// own says whether labels name the incident's service, or its container
+// on its host.
+func (r relation) own(l map[string]string) bool {
+	return (r.service != "" && l["service"] == r.service) ||
+		(r.container != "" && r.agent != "" && l["agent"] == r.agent && l["container"] == r.container)
+}
 
 func (r relation) of(l map[string]string) bool {
 	return (r.agent != "" && l["agent"] == r.agent) || (r.service != "" && l["service"] == r.service)
@@ -330,7 +341,7 @@ func (s *Server) runProbes(ctx context.Context, at time.Time, rel relation, prob
 			if math.IsNaN(sr.Value) || math.IsInf(sr.Value, 0) {
 				continue
 			}
-			out = append(out, Finding{Title: p.title(sr.Labels, sr.Value), Related: rel.of(sr.Labels), Score: p.score})
+			out = append(out, Finding{Title: p.title(sr.Labels, sr.Value), Related: rel.of(sr.Labels), Own: rel.own(sr.Labels), Score: p.score})
 		}
 	}
 	return out, failed
@@ -438,11 +449,11 @@ func (s *Server) compareServices(ctx context.Context, at time.Time, rel relation
 		}
 		if share >= 0.05 && share >= 2*was+0.01 {
 			out = append(out, Finding{Title: fmt.Sprintf("%s: %s of requests failed (before: %s)", svc, ratio(share), ratio(was)),
-				Related: rel.of(l), Score: 3})
+				Related: rel.of(l), Own: rel.own(l), Score: 3})
 		}
 		if p, w := nowP95[svc], thenP95[svc]; w > 0 && p >= 1.5*w && p-w >= 0.05 {
 			out = append(out, Finding{Title: fmt.Sprintf("%s: slowest 5%% of requests took over %s (before: %s)", svc, secs(p), secs(w)),
-				Related: rel.of(l), Score: 2})
+				Related: rel.of(l), Own: rel.own(l), Score: 2})
 		}
 	}
 	return out, failed
@@ -510,9 +521,9 @@ func (s *Server) changed(ctx context.Context, in incidents.Incident, rel relatio
 			l := map[string]string{"service": i.Service, "agent": i.ExampleAgent}
 			switch {
 			case !i.FirstSeen.Before(from) && i.FirstSeen.Before(to):
-				out = append(out, Finding{Title: fmt.Sprintf("New error in %s: %s", orUnknown(i.Service), cutText(i.Title, 160)), At: i.FirstSeen, Related: rel.of(l), Score: 3})
+				out = append(out, Finding{Title: fmt.Sprintf("New error in %s: %s", orUnknown(i.Service), cutText(i.Title, 160)), At: i.FirstSeen, Related: rel.of(l), Own: rel.own(l), Score: 3})
 			case !i.RegressedAt.IsZero() && !i.RegressedAt.Before(from) && i.RegressedAt.Before(to):
-				out = append(out, Finding{Title: fmt.Sprintf("Error back in %s: %s", orUnknown(i.Service), cutText(i.Title, 160)), At: i.RegressedAt, Related: rel.of(l), Score: 3})
+				out = append(out, Finding{Title: fmt.Sprintf("Error back in %s: %s", orUnknown(i.Service), cutText(i.Title, 160)), At: i.RegressedAt, Related: rel.of(l), Own: rel.own(l), Score: 3})
 			}
 		}
 	} else {
@@ -525,8 +536,8 @@ func (s *Server) changed(ctx context.Context, in incidents.Incident, rel relatio
 			if o.Key == in.Key {
 				continue
 			}
-			l := map[string]string{"agent": o.Agent, "service": incidentService(o)}
-			out = append(out, Finding{Title: "Incident before: " + o.Title, Detail: o.Resource, At: o.FirstSeen, Related: rel.of(l), Score: 2})
+			l := map[string]string{"agent": o.Agent, "service": incidentService(o), "container": o.Labels["container"]}
+			out = append(out, Finding{Title: "Incident before: " + o.Title, Detail: o.Resource, At: o.FirstSeen, Related: rel.of(l), Own: rel.own(l), Score: 2})
 		}
 	} else {
 		failed = append(failed, cutText(err.Error(), 200))
@@ -574,7 +585,8 @@ func rank(fs []Finding) []Finding {
 }
 
 // investigationSummary is the one line for the alert: the likeliest cause,
-// the first thing that degraded and the first that changed.
+// the first thing that degraded and the first change to the incident's own
+// service or container (others are in the panel).
 func investigationSummary(inv Investigation) string {
 	var parts []string
 	if len(inv.Causes) > 0 {
@@ -584,7 +596,7 @@ func investigationSummary(inv Investigation) string {
 		parts = append(parts, "Degraded: "+inv.Degraded[0].Title)
 	}
 	for _, c := range inv.Changed {
-		if c.Related || c.Score >= 2 {
+		if c.Own {
 			parts = append(parts, "Changed: "+c.Title+ago(inv.Start, c.At))
 			break
 		}

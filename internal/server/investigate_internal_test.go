@@ -126,6 +126,9 @@ func TestInvestigationOfAnAlert(t *testing.T) {
 	if inv.Trigger != "alert" || len(inv.Degraded) != 2 || !inv.Degraded[0].Related || inv.Degraded[1].Related {
 		t.Errorf("degraded: %+v", inv.Degraded)
 	}
+	if len(inv.Changed) == 0 || !inv.Changed[0].Own {
+		t.Errorf("changed: %+v", inv.Changed)
+	}
 
 	// The same episode again (the rule's next evaluation): no second run,
 	// and the line stays on the alert.
@@ -190,11 +193,17 @@ func TestInvestigationSummary(t *testing.T) {
 	inv := Investigation{Start: start,
 		Causes:   []Cause{{Title: "Out of memory"}},
 		Degraded: []Finding{{Title: "Container cache on db-9 restarted twice", Score: 2}},
-		Changed: []Finding{{Title: "vigil agent on db-1 updated", Score: 1},
-			{Title: "Fleet profile web saved", At: start.Add(-12 * time.Minute), Score: 2}}}
-	want := "Likely: Out of memory · Degraded: Container cache on db-9 restarted twice · Changed: Fleet profile web saved (12 min before)"
+		// Only a change to the incident's own service or container is named.
+		Changed: []Finding{{Title: "Container sshd on db-9 now runs sshd:local", Related: true, Score: 3},
+			{Title: "Fleet profile web saved", At: start.Add(-20 * time.Minute), Score: 2},
+			{Title: "shop-api version 1.4.2 first seen", At: start.Add(-12 * time.Minute), Related: true, Own: true, Score: 3}}}
+	want := "Likely: Out of memory · Degraded: Container cache on db-9 restarted twice · Changed: shop-api version 1.4.2 first seen (12 min before)"
 	if got := investigationSummary(inv); got != want {
 		t.Errorf("summary\n got %q\nwant %q", got, want)
+	}
+	inv.Changed = inv.Changed[:2]
+	if got := investigationSummary(inv); strings.Contains(got, "Changed") {
+		t.Errorf("a change elsewhere in the line: %q", got)
 	}
 	if got := investigationSummary(Investigation{}); !strings.HasPrefix(got, "Nothing") {
 		t.Errorf("empty: %q", got)

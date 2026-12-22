@@ -71,7 +71,9 @@ language model, and keeps what it found with the incident. The dialog's
 **Investigation** shows:
 
 - one line: the likeliest cause, the first thing that degraded and the
-  first that changed (the same line goes into alert messages, below);
+  first change to the incident's own service or container (the same line
+  goes into alert messages, below; changes elsewhere on the host or in the
+  fleet are only in the panel, since many are unrelated);
 - the **likely causes** in the incident's evidence (next section);
 - **what degraded** in the quarter hour before the start, against the
   hour before that: traced services whose share of failed requests at
