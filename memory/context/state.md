@@ -2472,6 +2472,37 @@ Item 4 of gaps.md's second comparison.
   its own (proxy refusals stand in), linking shown on Home's list itself,
   rates as metrics.
 
+## Modules, first slice (built 2026-12-22, branch modules/first-slice)
+
+- `internal/module`: frame protocol (length, type byte; JSON control
+  frames hello/config/health, remote-write samples), the module side
+  (`Dial`), the catalog (`gpu` native, `obi` OTLP with the pinned v1.0.0
+  archive and binary SHA-256 for amd64 and arm64), `Check` (root-owned,
+  not group/other-writable, hash) and `Install` (archive hash, then the
+  binary's, then rename).
+- Agent (`internal/agent/modules.go`): a supervisor that lives across
+  config reloads; `modules:` in the managed config, `modules_allow:` and
+  `module_dir:` local only. States go to the server with the config poll
+  and show on Fleet; `vigil_module_up`, `vigil_module_restarts_total`.
+  Modules run as `vigil-module` or `nobody` with ambient capabilities from
+  the catalog, in `/run/vigil/modules/NAME` (0700, parent 0711). An OTLP
+  module gets its own `otlp.Receiver` on 127.0.0.1:0 with a token file;
+  spans go to the traces spool with the `otlp.traces` sampling settings.
+- `cmd/vigil-module-gpu`: the GPU collector as a native module; the
+  built-in GPU source is off when the module is asked for and allowed.
+  Container names are not known to it.
+- Checked in the Lima VM (arm64, kernel 6.8): `module install obi`
+  verified both hashes; OBI ran as nobody with exactly the seven
+  capabilities; a Python http.server on 8088 appeared on Services
+  (python3.12, rate, p50/p95, Apdex) with every request counted (export
+  lag 20-30 s); Fleet showed `obi: running` and `gpu: not allowed`;
+  removing the profile stopped OBI. Not run: amd64, the gpu module on a
+  real GPU, trace storage (the VM has no trace store).
+- Not done: no_new_privs (Go's SysProcAttr has no field for it; would
+  need a small exec wrapper), context propagation in OBI (needs
+  CAP_NET_ADMIN), cosign verification of OBI's bundle (the pinned hash is
+  the check), the module programs in the agent's container image.
+
 ## Next
 
 - Incidents: items 1-7 merged (2026-11-29). Status page email

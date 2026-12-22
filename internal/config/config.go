@@ -405,6 +405,17 @@ type Collection struct {
 	Redact      Redact            `yaml:"redact"`
 	Limits      Limits            `yaml:"limits"`
 	Cluster     Cluster           `yaml:"cluster"`
+	// Modules are separate programs the agent starts and supervises, by
+	// name from the agent's catalog. A profile asks for one here; the
+	// host's own file must allow it (modules_allow) before it starts.
+	Modules map[string]Module `yaml:"modules"`
+}
+
+// Module is one module asked for, with its settings (each module documents
+// its own).
+type Module struct {
+	Enabled  *bool             `yaml:"enabled"` // default true when listed
+	Settings map[string]string `yaml:"settings"`
 }
 
 type Agent struct {
@@ -434,6 +445,13 @@ type Agent struct {
 	Identity struct {
 		Clients []IdentityClient `yaml:"clients"`
 	} `yaml:"identity"`
+	// ModulesAllow names the modules this host lets a profile start. Only
+	// in the agent's own file: a module runs with privileges on the host,
+	// so the server alone can never start one.
+	ModulesAllow []string `yaml:"modules_allow"`
+	// ModuleDir is where module programs are installed; default
+	// /usr/lib/vigil/modules.
+	ModuleDir  string `yaml:"module_dir"`
 	Collection `yaml:",inline"`
 
 	// LocalLabels are the labels written in the agent's own file. They
@@ -813,6 +831,9 @@ func LoadAgent(path string) (*Agent, error) {
 	}
 	if c.SpoolMaxBytes == 0 {
 		c.SpoolMaxBytes = 512 << 20
+	}
+	if c.ModuleDir == "" {
+		c.ModuleDir = "/usr/lib/vigil/modules"
 	}
 	if c.RemoteConfig == nil {
 		t := true

@@ -38,6 +38,11 @@ config:
     #    paths: [/var/log/nginx/access.log]
 `;
 
+// A module's state, as the agent reports it (docs: Modules).
+const MODULE_STATE = { healthy: 'ok', running: 'ok', starting: 'warn', degraded: 'warn', missing: 'warn', not_allowed: 'warn', unsupported: 'warn', unknown: 'bad', failed: 'bad' };
+function moduleTitle(m) {
+  return [m.message, m.version && 'version ' + m.version, m.restarts ? `restarted ${m.restarts}×` : '', 'since ' + ago(m.since)].filter(Boolean).join(' · ');
+}
 const STATE = { 'in sync': 'ok', pending: 'warn', error: 'bad', 'not managed': 'off' };
 
 export function Fleet({ route, admin }) {
@@ -88,7 +93,8 @@ function Agents({ admin }) {
               <${Badge} kind="bad">over limit: ${a.limited.join(', ')}<//></a></div>`}
             ${a.config_error && html`<div class="error">${a.config_error}</div>`}
             ${(a.config_skipped || []).length > 0 && html`<div style="margin-top: 4px" title="Settings from a newer server that this agent version does not know: skipped, the rest applied. Upgrade the agent to use them.">
-              <${Badge} kind="warn">skipped: ${a.config_skipped.join(', ')}<//></div>`}</td>
+              <${Badge} kind="warn">skipped: ${a.config_skipped.join(', ')}<//></div>`}
+            ${(a.modules || []).length > 0 && html`<div style="margin-top: 4px">${a.modules.map(m => html`<span title=${moduleTitle(m)}><${Badge} kind=${MODULE_STATE[m.state] || 'warn'}>${m.name}: ${m.state.replace('_', ' ')}<//></span>${' '}`)}</div>`}</td>
           <td style="text-align: right; white-space: nowrap">
             ${!a.kind && html`<button class="small" onClick=${() => setDialog({ kind: 'config', agent: a })}>Config</button>`}${' '}
             ${admin && html`<button class="small" onClick=${() => setDialog({ kind: 'agent', agent: a })}>Manage</button>`}</td>

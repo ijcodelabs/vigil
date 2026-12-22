@@ -30,6 +30,7 @@ var pages = []struct{ name, title string }{
 	{"apm-python", "Python applications"},
 	{"apm-go", "Go applications"},
 	{"errors", "Errors"},
+	{"modules", "Modules"},
 	{"gpu", "GPUs and AI machines"},
 	{"finops", "AI costs"},
 	{"claude-code", "Claude Code"},

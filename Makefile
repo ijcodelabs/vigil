@@ -3,7 +3,7 @@ LDFLAGS := -s -w -X github.com/ijcodelabs/vigil/internal/version.Version=$(VERSI
 
 # vigil-agent, vigil-server and vigil-relay each carry only their part.
 # vigil holds the operator tools and, for one release, all three as well.
-BINS := vigil vigil-agent vigil-server vigil-relay
+BINS := vigil vigil-agent vigil-server vigil-relay vigil-module-gpu
 
 .PHONY: build linux test size
 build:

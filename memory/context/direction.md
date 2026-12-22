@@ -331,6 +331,57 @@ hosts and clusters, one organisation) and SaaS (many tenants).
   enabled; no separate services for the sake of modularity.
 - First module: GPU (exists, low risk); second: the AI gateway.
 
+#### First slice: modules, then traces without code changes (proposed 2026-12-22)
+
+Chosen by the owner from gaps.md's 2026-12-22 comparison: the module
+system first, then traces captured in the kernel as the first module that
+matters. What this slice builds, and what it leaves for later:
+
+- **Two kinds of module.** `native`: a vigil executable speaking vigil's
+  module protocol on a private Unix socket (the GPU collector moves there
+  first, as planned). `otlp`: an existing OpenTelemetry program the agent
+  supervises and gives a private OTLP endpoint (loopback, a token of its
+  own); what it sends goes through the agent's OTLP receiver like any span,
+  so counting, sampling, redaction, limits and spools are the agent's.
+- **The protocol** (`internal/module`): length-prefixed frames, a type
+  byte. Control frames are JSON (hello with name, version and protocol
+  version; config; health with state and message). Data frames reuse the
+  wire formats the agent already has: remote-write protobuf for samples,
+  OTLP protobuf for spans and logs. The agent stamps labels, applies the
+  series limit and spools; a module never talks to the server.
+- **A catalog compiled into the agent**: known modules, their kind, the
+  Linux capabilities they get, the signals they may send, and for a
+  third-party program its version, download address and SHA-256 per
+  architecture. The trust comes from the agent's own signed release; a
+  module is only what the catalog names.
+- **Who decides.** A profile asks for a module (`modules:` in the managed
+  config, with its settings); the host's own `agent.yaml` allows it
+  (`modules_allow:` names, local only, never replaced from the server). A
+  module the host has not allowed is reported, not started.
+- **Running it.** Binaries under the agent's module directory, root-owned
+  and not writable by others, hash checked before every start. Each runs
+  as its own unprivileged user when one exists (`vigil-module`, else
+  `nobody`), with only the catalog's capabilities as ambient capabilities;
+  restarts with backoff; stopped with the agent and when a profile drops
+  it. (Built without no_new_privs: Go cannot set it for the child alone;
+  see state.md.)
+- **States** reported with the config poll and shown on the Fleet page:
+  not allowed, unknown, unsupported, missing, starting, running, healthy,
+  degraded, failed (with the last error); plus `vigil_module_up` and restart counts as self-metrics.
+- **The tracing module is OBI** (OpenTelemetry eBPF Instrumentation, v1,
+  a CNCF project under OpenTelemetry): HTTP/S, HTTP/2, gRPC, Postgres,
+  MySQL, Redis, Kafka and more, no code changes, Linux 5.8+ with BTF,
+  amd64 and arm64, runs with a capability list instead of root. vigil
+  pins a version and its checksums, installs it with `vigil-agent module
+  install obi`, and starts it with traces sent to the private endpoint.
+  Writing the same capture (HTTP/2 header state, TLS through OpenSSL and
+  Go) ourselves would be months; the module boundary keeps the choice
+  replaceable.
+
+Later, not in this slice: artifacts served by the server and signed
+module bundles for offline sites, module downloads staged by a rollout,
+continuous profiling (needs a profile store first), WASM parsers.
+
 ### DORA
 
 - Deployment frequency, lead time for changes, change failure rate and
