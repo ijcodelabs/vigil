@@ -149,16 +149,38 @@ func TestInvestigationOfAnAlert(t *testing.T) {
 		t.Errorf("%d investigations after a restart", n)
 	}
 
+	// A person's Run again later, made for an incident that began before
+	// this alert episode (the tracker kept it open): it is the newest, so
+	// the alert carries it, after the next send and after a restart too.
+	again := inv
+	again.Summary, again.Start, again.At, again.Trigger = "again", start.Add(-30*24*time.Hour), time.Now(), "someone"
+	if err := s.store.saveInvestigation(&again); err != nil {
+		t.Fatal(err)
+	}
+	s.inv.remember(key, again.At, again.Summary)
+	send(start)
+	if l := s.inv.line(key); l != "again" {
+		t.Errorf("line after Run again: %q", l)
+	}
+	s.inv = investigator{}
+	send(start)
+	if l := s.inv.line(key); l != "again" {
+		t.Errorf("line after Run again and a restart: %q", l)
+	}
+	if got, _, _ := s.store.latestInvestigation(key, start.Add(-30*24*time.Hour)); got.Summary != "again" {
+		t.Errorf("the panel's run: %q", got.Summary)
+	}
+
 	// A new episode is a new investigation.
 	send(start.Add(2 * time.Hour))
 	time.Sleep(50 * time.Millisecond)
 	for range 100 {
-		if count() == 2 {
+		if count() == 3 {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if n := count(); n != 2 {
+	if n := count(); n != 3 {
 		t.Errorf("%d investigations after a new episode", n)
 	}
 }
@@ -166,25 +188,37 @@ func TestInvestigationOfAnAlert(t *testing.T) {
 func TestInvestigatorClaim(t *testing.T) {
 	var iv investigator
 	now := time.Now()
-	if !iv.claim("a", now, now) || iv.claim("a", now, now) {
-		t.Fatal("a running episode claimed twice")
+	if !iv.claim("a", now) || iv.claim("a", now) {
+		t.Fatal("a running key claimed twice")
 	}
 	iv.done("a")
-	iv.remember("a", now, "line")
-	if iv.claim("a", now.Add(time.Minute), now) {
-		t.Error("the same episode claimed again")
+	for i := range investigationBurst - 1 {
+		iv.claim(string(rune('b'+i)), now)
 	}
-	if !iv.claim("a", now.Add(time.Hour), now) || iv.line("a") != "" {
-		t.Error("a new episode not claimed, or the old line kept")
-	}
-	for i := range investigationBurst {
-		iv.claim(string(rune('b'+i)), now, now)
-	}
-	if iv.claim("storm", now, now) {
+	if iv.claim("storm", now) {
 		t.Error("over the burst limit")
 	}
-	if !iv.claim("storm", now, now.Add(investigationBurstWindow)) {
+	if !iv.claim("storm", now.Add(investigationBurstWindow)) {
 		t.Error("not claimed after the window")
+	}
+}
+
+func TestInvestigatorCovers(t *testing.T) {
+	var iv investigator
+	start := time.Now().Add(-time.Hour)
+	iv.remember("a", start.Add(time.Minute), "line")
+	if !iv.covers("a", start) || iv.line("a") != "line" {
+		t.Error("a line run after the start does not cover the episode")
+	}
+	// Run long after an incident began (a person's Run again): still covers
+	// an alert episode that started in between.
+	iv.remember("a", start.Add(50*time.Minute), "again")
+	if !iv.covers("a", start.Add(30*time.Minute)) || iv.line("a") != "again" {
+		t.Error("a later run does not cover")
+	}
+	// A new episode after the run: the old line goes.
+	if iv.covers("a", start.Add(2*time.Hour)) || iv.line("a") != "" {
+		t.Error("an old line kept for a new episode")
 	}
 }
 

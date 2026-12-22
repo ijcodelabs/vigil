@@ -89,6 +89,8 @@ language model, and keeps what it found with the incident. The dialog's
 - the evidence as it was gathered then, which stays after the stores have
   dropped the data (incidents and their investigations are kept 30 days).
 
+The newest run since the incident started is the one shown and sent, so
+after **Run again** the alert's next message carries the new line.
 Findings about the incident's own host or service come first, in bold.
 Services count only with 20 or more requests in the quarter hour.
 **Run again** looks again now, for anyone signed in; an incident from
