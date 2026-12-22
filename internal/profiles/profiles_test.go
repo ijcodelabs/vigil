@@ -102,9 +102,9 @@ func TestDecode(t *testing.T) {
 	}
 	want := []string{
 		"python3.12 python3.12 c0ffee samples/count main;handle;fib = 7",
-		"python3.12 python3.12 c0ffee samples/count main;handle;libc.so.6+0x1a2b;do_syscall_64 [k] = 2",
+		"python3.12 python3.12 c0ffee samples/count main;handle;libc.so.6;do_syscall_64 [k] = 2",
 		"shop-api python3.12 c0ffee samples/count main;handle;fib = 3",
-		"python3.12 python3.12 c0ffee off_cpu/nanoseconds main;handle;libc.so.6+0x1a2b;do_syscall_64 [k] = 1500",
+		"python3.12 python3.12 c0ffee off_cpu/nanoseconds main;handle;libc.so.6;do_syscall_64 [k] = 1500",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -161,5 +161,58 @@ func TestFold(t *testing.T) {
 	f.Add(samples)
 	if rows, dropped := f.Flush(time.Now()); len(rows) != 1 || dropped != 2+3+1500 {
 		t.Errorf("%d rows, %d dropped", len(rows), dropped)
+	}
+}
+
+// As the profiler v0.166 sends it: no resource attributes, so the program
+// is read from the stack, and a thread's name stands in for a stack that
+// is all kernel.
+func TestProcessFromStack(t *testing.T) {
+	d := &dictionary{
+		strings:   []string{"", "/usr/bin/python3.12", "/usr/lib/libc.so.6", "thread.name", "fib", "worker_thread"},
+		mappings:  []string{"\x000", "\x001", "\x002"},
+		functions: []function{{name: 4}, {name: 5}},
+		attrs:     []attr{{key: 3, value: "python3"}, {key: 3, value: "kworker/0:1"}},
+		locations: []location{
+			{mapping: 1, address: 0x10, fn: -1}, // 0 _start in the executable
+			{mapping: 2, address: 0x20, fn: -1}, // 1 libc
+			{mapping: 0, fn: 0},                 // 2 fib (interpreted)
+			{mapping: 0, fn: 1},                 // 3 kernel
+		},
+		stacks: [][]int32{{2, 1, 0}, {2, 0, 1}, {3}},
+	}
+	sample := func(stack uint64, attr uint64) msg {
+		return msg(nil).varint(1, stack).packed(2, attr).fixed64s(5, 1)
+	}
+	p := msg(nil).bytes(2, sample(0, 0)).bytes(2, sample(1, 0)).bytes(2, sample(2, 1))
+	// Through resource(), with no resource attributes at all.
+	scope := msg(nil).bytes(2, p)
+	out, err := d.resource(msg(nil).bytes(2, scope), nil)
+	if err != nil || len(out) != 3 {
+		t.Fatal(out, err)
+	}
+	for i, want := range []string{"python3.12", "python3.12", "kworker/0:1"} {
+		if out[i].Process != want || out[i].Service != want {
+			t.Errorf("sample %d: process %q service %q, want %q", i, out[i].Process, out[i].Service, want)
+		}
+	}
+}
+
+func TestNativeFramesMerge(t *testing.T) {
+	d := &dictionary{
+		strings:   []string{"", "/usr/bin/python3.12", "/usr/lib/libc.so.6", "fib"},
+		mappings:  []string{"\x000", "\x001", "\x002"},
+		functions: []function{{name: 3}},
+		locations: []location{
+			{mapping: 1, address: 0x10, fn: -1}, {mapping: 1, address: 0x20, fn: -1},
+			{mapping: 2, address: 0x30, fn: -1}, {mapping: 0, fn: 0},
+		},
+		// leaf first: fib, python3.12 twice, libc, python3.12
+		stacks: [][]int32{{3, 0, 1, 2, 0}},
+	}
+	p := msg(nil).bytes(2, msg(nil).varint(1, 0).fixed64s(5, 1))
+	out, _ := d.profile(p, Sample{}, nil)
+	if got := strings.Join(out[0].Frames, ";"); got != "python3.12;libc.so.6;python3.12;fib" {
+		t.Errorf("frames %s", got)
 	}
 }

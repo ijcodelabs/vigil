@@ -177,11 +177,16 @@ What to know:
 - A service is named after the executable (`python3.12`, `java`): all
   processes of one executable on a host are one service. A trace's
   service and a profile's meet on one page only when the names match.
-- Native code is not symbolised on the host: it shows as the file and the
-  offset in it (`libc.so.6+0xe1c4c`). Interpreted and kernel frames
-  (marked `[k]`) carry their names.
+- Native code is not symbolised on the host: it shows as its file
+  (`libc.so.6`, `python3.12`), several such frames in a row as one.
+  Interpreted frames (Python, Java, …) and kernel frames (marked `[k]`)
+  carry their names.
+- The profiler sends no process details, so the program is read from the
+  stack: the outermost frame that is not a shared library (the
+  executable), else the thread's name.
 - Capabilities given: `CAP_BPF`, `CAP_PERFMON`, `CAP_SYS_PTRACE`,
-  `CAP_DAC_READ_SEARCH`, `CAP_SYS_RESOURCE`, `CAP_CHECKPOINT_RESTORE`.
+  `CAP_DAC_READ_SEARCH`, `CAP_SYS_RESOURCE`, `CAP_CHECKPOINT_RESTORE`,
+  `CAP_SYSLOG` (kernel symbol addresses). Not `CAP_SYS_ADMIN`.
 - A window keeps at most 20,000 distinct stacks per host; what is past it
   is counted in the agent's log, not stored.
 

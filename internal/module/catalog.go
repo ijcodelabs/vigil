@@ -94,8 +94,10 @@ var catalog = map[string]Entry{
 	// the binary inside each archive.
 	"profiler": {
 		Name: "profiler", Title: "Continuous profiling (OpenTelemetry eBPF profiler)", Kind: OTLP, Binary: "otelcol-ebpf-profiler",
+		// CAP_SYSLOG: kernel symbol addresses in /proc/kallsyms, for the
+		// kernel part of the stacks (found on the first real run).
 		Caps: []string{"CAP_BPF", "CAP_PERFMON", "CAP_SYS_PTRACE", "CAP_DAC_READ_SEARCH", "CAP_SYS_RESOURCE",
-			"CAP_CHECKPOINT_RESTORE"},
+			"CAP_CHECKPOINT_RESTORE", "CAP_SYSLOG"},
 		Signals: []string{"profiles"},
 		Version: "v0.166.0", Source: "https://github.com/open-telemetry/opentelemetry-collector-releases",
 		Linux: true,

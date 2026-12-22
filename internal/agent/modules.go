@@ -349,11 +349,22 @@ func (m *modules) startProcess(ctx context.Context, e module.Entry, cmd *exec.Cm
 		for sc.Scan() {
 			line := sc.Text()
 			m.log.Debug("module output", "module", e.Name, "line", line)
-			if tail = append(tail, line); len(tail) > 5 {
+			if tail = append(tail, line); len(tail) > 20 {
 				tail = tail[1:]
 			}
 		}
-		last <- strings.Join(tail, " | ")
+		// The reason a program stopped is usually its last error line,
+		// not its last line (a shutdown message, a warning).
+		why := ""
+		for _, l := range tail {
+			if strings.Contains(strings.ToLower(l), "error") {
+				why = l
+			}
+		}
+		if why == "" && len(tail) > 0 {
+			why = tail[len(tail)-1]
+		}
+		last <- why
 	}()
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
