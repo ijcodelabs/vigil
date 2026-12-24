@@ -159,3 +159,34 @@ func TestNewContainerCgroup(t *testing.T) {
 		t.Errorf("the new container's cgroup stayed unknown: %+v", ev)
 	}
 }
+
+// Two containers that start close together both get their names: looking
+// one up must not keep the other on its id. An id nobody knows is not
+// asked for with every event.
+func TestContainerNamesPerID(t *testing.T) {
+	a, b, unknown := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	known, reads := map[string]string{a: "shop-api"}, 0
+	c := newContainers(func() map[string]string { reads++; return known })
+	c.byCgroup = map[uint64]string{1: a, 2: b, 3: unknown}
+	name := func(cgroup uint64) string {
+		ev := &Event{cgroup: cgroup}
+		c.apply(ev)
+		return ev.Container
+	}
+	if got := name(1); got != "shop-api" {
+		t.Errorf("first container: %q", got)
+	}
+	known = map[string]string{a: "shop-api", b: "mail"}
+	if got := name(2); got != "mail" {
+		t.Errorf("a container right after it: %q", got)
+	}
+	reads = 0
+	for range 5 {
+		if got := name(3); got != unknown[:12] {
+			t.Errorf("unknown container: %q", got)
+		}
+	}
+	if reads != 1 {
+		t.Errorf("an unknown id was asked for %d times", reads)
+	}
+}
