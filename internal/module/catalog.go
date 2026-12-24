@@ -27,6 +27,10 @@ type Entry struct {
 	// Caps are the Linux capabilities the module runs with (ambient, as
 	// an unprivileged user); nothing more.
 	Caps []string
+	// PerfAdmin: where the kernel refuses perf events without
+	// CAP_SYS_ADMIN (Debian's perf_event_paranoid level 3), the module
+	// cannot work until the host's own file grants it that too.
+	PerfAdmin bool
 	// Signals the module may send: metrics, traces.
 	Signals []string
 	// Version, Source and Downloads describe a program from elsewhere:
@@ -63,15 +67,17 @@ var catalog = map[string]Entry{
 	// OpenTelemetry eBPF Instrumentation: requests captured in the kernel
 	// (HTTP/S, HTTP/2, gRPC, SQL, Redis, Kafka and more) as spans, with no
 	// change to the applications. Apache-2.0. Context propagation is off
-	// for now, so it needs neither CAP_NET_ADMIN nor CAP_SYS_ADMIN.
+	// for now, so it needs neither CAP_NET_ADMIN nor (but see PerfAdmin)
+	// CAP_SYS_ADMIN.
 	// The hashes are the release's SHA256SUMS (v1.0.0, 2026-10-30) and of
 	// the `obi` binary inside each archive.
 	"obi": {
 		Name: "obi", Title: "Traces without code changes (OpenTelemetry eBPF Instrumentation)", Kind: OTLP, Binary: "obi",
 		Caps: []string{"CAP_BPF", "CAP_PERFMON", "CAP_DAC_READ_SEARCH", "CAP_SYS_PTRACE",
 			"CAP_CHECKPOINT_RESTORE", "CAP_NET_RAW", "CAP_SYS_RESOURCE"},
-		Signals: []string{"traces"},
-		Version: "v1.0.0", Source: "https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation",
+		PerfAdmin: true, // its probes attach through perf events; without them it runs and sees nothing
+		Signals:   []string{"traces"},
+		Version:   "v1.0.0", Source: "https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation",
 		Linux: true,
 		Downloads: map[string]Download{
 			"amd64": {
@@ -98,8 +104,9 @@ var catalog = map[string]Entry{
 		// kernel part of the stacks (found on the first real run).
 		Caps: []string{"CAP_BPF", "CAP_PERFMON", "CAP_SYS_PTRACE", "CAP_DAC_READ_SEARCH", "CAP_SYS_RESOURCE",
 			"CAP_CHECKPOINT_RESTORE", "CAP_SYSLOG"},
-		Signals: []string{"profiles"},
-		Version: "v0.166.0", Source: "https://github.com/open-telemetry/opentelemetry-collector-releases",
+		PerfAdmin: true, // without perf events it exits
+		Signals:   []string{"profiles"},
+		Version:   "v0.166.0", Source: "https://github.com/open-telemetry/opentelemetry-collector-releases",
 		Linux: true,
 		Downloads: map[string]Download{
 			"amd64": {

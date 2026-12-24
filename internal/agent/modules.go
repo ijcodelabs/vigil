@@ -71,6 +71,7 @@ type modules struct {
 	dir         string
 	runDir      string
 	allow       map[string]bool
+	sysAdmin    map[string]bool // granted CAP_SYS_ADMIN by the host, see moduleCaps
 	log         *slog.Logger
 	requireRoot bool
 
@@ -97,10 +98,18 @@ func newModules(cfg *config.Agent, log *slog.Logger) *modules {
 	if root && runtime.GOOS == "linux" {
 		runDir = "/run/vigil/modules"
 	}
-	m := &modules{dir: cfg.ModuleDir, runDir: runDir, allow: map[string]bool{},
+	m := &modules{dir: cfg.ModuleDir, runDir: runDir, allow: map[string]bool{}, sysAdmin: map[string]bool{},
 		log: log, requireRoot: root, running: map[string]*modRun{}, states: map[string]*ModuleState{}}
 	for _, n := range cfg.ModulesAllow {
 		m.allow[strings.TrimSpace(n)] = true
+	}
+	for _, n := range cfg.ModulesSysAdmin {
+		n = strings.TrimSpace(n)
+		if e, ok := module.Lookup(n); !ok || !e.PerfAdmin {
+			log.Warn("modules_sys_admin names a module that has no use for it: ignored", "module", n)
+			continue
+		}
+		m.sysAdmin[n] = true
 	}
 	return m
 }
@@ -266,6 +275,10 @@ func (m *modules) supervise(ctx context.Context, e module.Entry, r *modRun) {
 			if err != nil {
 				msg = err.Error()
 			}
+			// First, so that it is not lost behind a long error.
+			if hint := perfHint(e, m.sysAdmin[e.Name], perfParanoid(perfParanoidPath), msg); hint != "" {
+				msg = hint + " (" + msg + ")"
+			}
 			m.setState(e.Name, modFailed, msg)
 			m.log.Warn("module stopped", "module", e.Name, "err", msg)
 			if time.Since(started) > 10*time.Minute {
@@ -312,7 +325,11 @@ func (m *modules) run(ctx context.Context, e module.Entry, r *modRun) error {
 	if v := os.Getenv("HOST_SYS"); v != "" {
 		cmd.Env = append(cmd.Env, "HOST_SYS="+v)
 	}
-	if err := user.apply(cmd, e.Caps); err != nil {
+	caps := moduleCaps(e, m.sysAdmin[e.Name], perfParanoid(perfParanoidPath))
+	if len(caps) > len(e.Caps) {
+		m.log.Info("module gets CAP_SYS_ADMIN: modules_sys_admin grants it and perf_event_paranoid is above 2", "module", e.Name)
+	}
+	if err := user.apply(cmd, caps); err != nil {
 		return err
 	}
 	var wait func() error
@@ -349,6 +366,7 @@ func (m *modules) startProcess(ctx context.Context, e module.Entry, cmd *exec.Cm
 		for sc.Scan() {
 			line := sc.Text()
 			m.log.Debug("module output", "module", e.Name, "line", line)
+			m.checkOutput(e, line)
 			if tail = append(tail, line); len(tail) > 20 {
 				tail = tail[1:]
 			}
@@ -387,6 +405,24 @@ func (m *modules) startProcess(ctx context.Context, e module.Entry, cmd *exec.Cm
 		}
 		return err
 	}, nil
+}
+
+// checkOutput looks for the one error that leaves a module running and
+// blind: OBI goes on without its probes when perf events are refused.
+func (m *modules) checkOutput(e module.Entry, line string) {
+	hint := perfHint(e, m.sysAdmin[e.Name], perfParanoid(perfParanoidPath), line)
+	if hint == "" {
+		return
+	}
+	m.mu.Lock()
+	st := m.states[e.Name]
+	known := st != nil && st.State == modDegraded && st.Message == hint
+	m.mu.Unlock()
+	if known {
+		return // it repeats the error every few seconds
+	}
+	m.setState(e.Name, modDegraded, hint)
+	m.log.Warn("module cannot see anything", "module", e.Name, "err", hint)
 }
 
 // startNative: the agent listens on a socket only the module's user can
@@ -636,6 +672,8 @@ func (m *modules) startOTLP(ctx context.Context, e module.Entry, r *modRun, cmd 
 		folded.Wait()
 		return nil, err
 	}
+	// Before the start: the module's own output may say otherwise at once.
+	m.setState(e.Name, modRunning, "")
 	wait, err := m.startProcess(ctx, e, cmd)
 	if err != nil {
 		stopRcv()
@@ -643,7 +681,6 @@ func (m *modules) startOTLP(ctx context.Context, e module.Entry, r *modRun, cmd 
 		folded.Wait()
 		return nil, err
 	}
-	m.setState(e.Name, modRunning, "")
 	return func() error {
 		err := wait()
 		stopRcv()

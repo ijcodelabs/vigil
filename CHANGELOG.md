@@ -24,6 +24,9 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
   capabilities its catalog entry names, restarts it with backoff, and shows
   its state on the Fleet page. `vigil-agent module list | install NAME`.
   [Modules](docs/modules.md)
+- `modules_sys_admin:` in the host's own file lets `obi` and `profiler` work
+  on Debian, whose kernel refuses perf events without `CAP_SYS_ADMIN`; the
+  Fleet page says so when a module is stopped or blind for that reason.
 - **Traces without code changes**: the `obi` module runs OpenTelemetry eBPF
   Instrumentation v1.0.0, whose spans of HTTP, gRPC, SQL and other requests
   go through the agent like an application's own.
