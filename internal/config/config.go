@@ -449,6 +449,11 @@ type Agent struct {
 	// in the agent's own file: a module runs with privileges on the host,
 	// so the server alone can never start one.
 	ModulesAllow []string `yaml:"modules_allow"`
+	// ModulesSysAdmin names the modules that may also have CAP_SYS_ADMIN,
+	// where the kernel refuses perf events without it
+	// (kernel.perf_event_paranoid above 2, Debian's default). Only from
+	// the host's own file, like modules_allow.
+	ModulesSysAdmin []string `yaml:"modules_sys_admin"`
 	// ModuleDir is where module programs are installed; default
 	// /usr/lib/vigil/modules.
 	ModuleDir  string `yaml:"module_dir"`

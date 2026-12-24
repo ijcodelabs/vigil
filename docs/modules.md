@@ -51,6 +51,29 @@ reported, not started.
 `enabled: false` under a module switches it off for the agents of a more
 specific profile.
 
+### Debian: one more line for `obi` and `profiler`
+
+Both need the kernel's perf events. Debian sets
+`kernel.perf_event_paranoid` to 3, a level the standard kernel does not
+have, and there refuses perf events to a program without `CAP_SYS_ADMIN`.
+The profiler then stops at once, and OBI runs but sees nothing; Fleet shows
+`failed` or `degraded` with this reason. (Ubuntu's level 4 accepts
+`CAP_PERFMON`, which the modules have: nothing to do there.)
+
+To let a module have that capability, name it in the host's own file and
+restart the agent:
+
+```yaml
+modules_allow: [profiler]
+modules_sys_admin: [profiler]
+```
+
+`CAP_SYS_ADMIN` is close to root, so it is never given by default, and the
+server cannot ask for it. The agent adds it only while the level is above 2
+and only to `obi` and `profiler`. The line does not by itself allow a
+module to start. The alternative, `sysctl kernel.perf_event_paranoid=2`,
+loosens the setting for every program on the host instead.
+
 ## What the Fleet page shows
 
 Every module a profile asks for appears on the agent's row on **Fleet**,
@@ -59,7 +82,7 @@ with its state (hover for the reason):
 | State | Meaning |
 |---|---|
 | `running` / `healthy` | started; a native module also says it is well |
-| `degraded` | running, but it says something is wrong (no GPU found) |
+| `degraded` | running, but something is wrong (no GPU found, perf events refused) |
 | `starting` | being started |
 | `not allowed` | add it to `modules_allow` on that host |
 | `missing` | allowed, but not installed: the hover says how to install it |
@@ -127,7 +150,8 @@ What to know:
   shows one service's requests, not the whole path through several.
 - Capabilities given: `CAP_BPF`, `CAP_PERFMON`, `CAP_DAC_READ_SEARCH`,
   `CAP_SYS_PTRACE`, `CAP_CHECKPOINT_RESTORE`, `CAP_NET_RAW`,
-  `CAP_SYS_RESOURCE`. Not `CAP_SYS_ADMIN`.
+  `CAP_SYS_RESOURCE`. Not `CAP_SYS_ADMIN`, unless the host grants it
+  ([Debian](#debian-one-more-line-for-obi-and-profiler)).
 
 ## `profiler`: continuous profiling
 
@@ -151,7 +175,8 @@ config:
     profiler: {}          # settings: samples_per_second (1 to 100, default 19)
 ```
 
-plus `modules_allow: [profiler]` in the host's `agent.yaml`.
+plus `modules_allow: [profiler]` in the host's `agent.yaml` (on Debian also
+[`modules_sys_admin`](#debian-one-more-line-for-obi-and-profiler)).
 
 **Where profiles go.** The agent adds the samples up per service and stack
 and, once a minute, writes one row per distinct stack to the log store
@@ -186,7 +211,8 @@ What to know:
   executable), else the thread's name.
 - Capabilities given: `CAP_BPF`, `CAP_PERFMON`, `CAP_SYS_PTRACE`,
   `CAP_DAC_READ_SEARCH`, `CAP_SYS_RESOURCE`, `CAP_CHECKPOINT_RESTORE`,
-  `CAP_SYSLOG` (kernel symbol addresses). Not `CAP_SYS_ADMIN`.
+  `CAP_SYSLOG` (kernel symbol addresses). Not `CAP_SYS_ADMIN`, unless the
+  host grants it ([Debian](#debian-one-more-line-for-obi-and-profiler)).
 - A window keeps at most 20,000 distinct stacks per host; what is past it
   is counted in the agent's log, not stored.
 

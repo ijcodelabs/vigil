@@ -2605,3 +2605,21 @@ at once with no model. `internal/server/investigate.go`.
   event types, container names, about 33 events a second on a busy Docker
   host, no measurable change in host CPU.)
 - Kubernetes on a multi-node cluster, or with a runtime other than containerd.
+
+## Modules on Debian: `modules_sys_admin` (built 2026-12-24, branch modules/profiler-sys-admin)
+
+Found on the first amd64 host: Debian's `kernel.perf_event_paranoid=3`
+refuses `perf_event_open` without CAP_SYS_ADMIN, CAP_PERFMON is not enough.
+The profiler exits; OBI keeps running and captures nothing (its probes
+attach through perf events). Ubuntu's level 4 accepts CAP_PERFMON, so the
+Ubuntu test VM never showed it.
+
+- `modules_sys_admin:` (agent's own file only) + catalog `PerfAdmin` +
+  level above 2 → CAP_SYS_ADMIN added to that start (`modules_perf.go`).
+  Default unchanged. It does not imply `modules_allow`.
+- The agent reads the module's output for a refused perf event: state
+  `degraded` (OBI) or `failed` (profiler), with the line to add.
+- Checked in a throwaway Debian 13 VM (arm64, 6.12, level 3): without the
+  line profiler failed and OBI saw 0 of 6 requests, both with the hint;
+  with it, stacks of a busy Python program and OBI's request counts arrived.
+- Not run yet: amd64 with the capability.
