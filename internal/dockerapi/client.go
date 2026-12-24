@@ -98,6 +98,7 @@ func (c *Client) HasTTY(ctx context.Context, id string) (bool, error) {
 
 // Setup is how a container was started, as far as it matters for security.
 type Setup struct {
+	Name           string // without Docker's leading slash
 	Image          string
 	User           string // "" when the image does not set one: root
 	Privileged     bool
@@ -119,6 +120,7 @@ type Bind struct {
 // Config.User is the image's user unless the run overrode it.
 func (c *Client) Setup(ctx context.Context, id string) (Setup, error) {
 	var v struct {
+		Name   string
 		Config struct {
 			Image string
 			User  string
@@ -141,7 +143,7 @@ func (c *Client) Setup(ctx context.Context, id string) (Setup, error) {
 		return Setup{}, err
 	}
 	h := v.HostConfig
-	s := Setup{Image: v.Config.Image, User: v.Config.User, Privileged: h.Privileged, PidMode: h.PidMode,
+	s := Setup{Name: strings.TrimPrefix(v.Name, "/"), Image: v.Config.Image, User: v.Config.User, Privileged: h.Privileged, PidMode: h.PidMode,
 		NetworkMode: h.NetworkMode, IpcMode: h.IpcMode, CapAdd: h.CapAdd, ReadonlyRootfs: h.ReadonlyRootfs}
 	for _, m := range v.Mounts {
 		if m.Type == "bind" {

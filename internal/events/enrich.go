@@ -98,14 +98,15 @@ type containers struct {
 	// often before any scan could have seen its cgroup.
 	rescan time.Duration
 	// names resolves container ids to names (from Docker); may be nil.
-	names     func() map[string]string
-	byID      map[string]string
-	namesRead time.Time
+	names func() map[string]string
+	byID  map[string]string
+	// asked is when names was last read for an id it does not know.
+	asked map[string]time.Time
 }
 
 func newContainers(names func() map[string]string) *containers {
 	return &containers{root: filepath.Join(envOr("HOST_SYS", "/sys"), "fs", "cgroup"),
-		byCgroup: map[uint64]string{}, names: names, byID: map[string]string{}, rescan: 500 * time.Millisecond}
+		byCgroup: map[uint64]string{}, names: names, byID: map[string]string{}, asked: map[string]time.Time{}, rescan: 500 * time.Millisecond}
 }
 
 func (c *containers) scan() {
@@ -147,12 +148,21 @@ func (c *containers) apply(ev *Event) {
 	}
 	ev.ContainerID, ev.Container = id[:12], id[:12]
 	name, ok := c.byID[id]
-	if !ok && c.names != nil && time.Since(c.namesRead) > 5*time.Second {
-		c.namesRead = time.Now()
+	// Per id, not for all of them: a container that starts right after
+	// another one was looked up would go by its id, and rules that leave it
+	// out by name would not. An id nobody knows is asked for again only
+	// every five seconds.
+	if !ok && c.names != nil && time.Since(c.asked[id]) > 5*time.Second {
+		if len(c.asked) > 10000 {
+			clear(c.asked)
+		}
+		c.asked[id] = time.Now()
 		for cid, n := range c.names() {
 			c.byID[cid] = n
 		}
-		name = c.byID[id]
+		if name = c.byID[id]; name != "" {
+			delete(c.asked, id)
+		}
 	}
 	if name != "" {
 		ev.Container = name

@@ -2622,4 +2622,20 @@ Ubuntu test VM never showed it.
 - Checked in a throwaway Debian 13 VM (arm64, 6.12, level 3): without the
   line profiler failed and OBI saw 0 of 6 requests, both with the hint;
   with it, stacks of a busy Python program and OBI's request counts arrived.
-- Not run yet: amd64 with the capability.
+- On the first amd64 host (18 cores, 60 containers, about 40 new processes
+  a second) the profiler takes 13-35% of a core and about 160 MB, not the
+  1% of the quiet VM; the agent's service limits have to leave room for it.
+
+## Container names in security rules (fixed 2026-12-24)
+
+A rule with `container != "NAME"` fired for that container after an agent
+restart. Two causes, both fixed:
+
+- `containerSource.Setup` inspected the container and then listed all of
+  them for the name; when the list failed the event went out with the id.
+  The name now comes from the inspect itself.
+- `containers.apply` read names at most every 5 s for all ids together, so a
+  container starting just after another lookup went by its id. The limit is
+  now per id.
+- Reproduced and checked in the Lima VM with a proxy that refuses the list
+  after an inspect: old agent reports the excluded container, new does not.

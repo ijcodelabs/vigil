@@ -257,6 +257,9 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Fixed
 
+- A security rule that leaves a container out by name no longer reports it
+  after an agent restart, or when it starts right after another container:
+  the agent could know it only by its id for a moment.
 - **Live tail on a quiet log** no longer hangs or drops. The log store sent
   nothing, not even its headers, until a line matched (a browser asks for
   compressed answers, and the store then waits), and the server's write

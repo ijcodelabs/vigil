@@ -65,19 +65,14 @@ func (c containerSource) Setup(ctx context.Context, id string) (events.Container
 	if err != nil {
 		return events.ContainerSetup{}, false
 	}
-	name := ""
-	if list, err := c.docker.List(ctx); err == nil {
-		for _, ct := range list {
-			if ct.ID == id {
-				name = ct.Name()
-			}
-		}
-	}
-	return dockerSetup(id, name, s), true
+	// The name comes with the setup, never from a second question: when
+	// that one failed the rules ran on the id, and a rule that leaves a
+	// container out by name reported it.
+	return dockerSetup(id, s), true
 }
 
-func dockerSetup(id, name string, s dockerapi.Setup) events.ContainerSetup {
-	out := events.ContainerSetup{ID: id, Name: name, Image: s.Image, Privileged: s.Privileged,
+func dockerSetup(id string, s dockerapi.Setup) events.ContainerSetup {
+	out := events.ContainerSetup{ID: id, Name: s.Name, Image: s.Image, Privileged: s.Privileged,
 		HostPID: s.PidMode == "host", HostNetwork: s.NetworkMode == "host", HostIPC: s.IpcMode == "host",
 		CapAdd: s.CapAdd, RunsAsRoot: isRootUser(s.User), ReadOnlyRoot: s.ReadonlyRootfs}
 	for _, b := range s.Binds {
