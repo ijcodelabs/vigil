@@ -257,6 +257,11 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Fixed
 
+- **AI costs are no longer counted twice after a gap.** When a machine
+  stopped reporting for a while (a laptop that slept), the AI costs
+  dashboard, the briefing on Home and the yearly history could charge a
+  cost that had not changed again at every wake-up. New costs are right
+  from this version on; what was recorded before keeps its values.
 - **The vigil agents dashboard** no longer shows a "duplicate time series"
   error in its version table for a few minutes after an agent's
   configuration or version changes.
