@@ -202,7 +202,7 @@
       "unit": "",
       "queries": [
         {
-          "expr": "sort_desc(rate(vigil_agent_cpu_seconds_total{agent=~\"$agent\"}[5m]) * on (agent) group_left (version) vigil_agent_info{agent=~\"$agent\"})",
+          "expr": "sort_desc(rate(vigil_agent_cpu_seconds_total{agent=~\"$agent\"}[5m]) * on (agent) group_left (version) (topk by (agent) (1, tlast_over_time(vigil_agent_info{agent=~\"$agent\"}[5m])) > bool 0))",
           "legend": "{{agent}} {{version}} (cores)"
         }
       ]
