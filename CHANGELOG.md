@@ -257,6 +257,9 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Fixed
 
+- **The vigil agents dashboard** no longer shows a "duplicate time series"
+  error in its version table for a few minutes after an agent's
+  configuration or version changes.
 - A security rule that leaves a container out by name no longer reports it
   after an agent restart, or when it starts right after another container:
   the agent could know it only by its id for a moment.
