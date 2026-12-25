@@ -15,10 +15,14 @@
 # list has entries. Coding tools (the ai_module_* integrations) and GPUs
 # (the gpu integration) bring their own rule for the same metric.
 #
-# Counters are taken as increase() over exactly the minute, not as a rate:
-# summed minute by minute that matches increase() over the whole range,
-# where rate()[5m] counted series that live only a few minutes up to twice
-# (tried on the trial against Claude Code's cost counter).
+# A counter's spend in a minute is its last value minus the last one before
+# that minute, up to seven days back; a counter that is new or went down
+# (a restart) counts from zero. Summed minute by minute that is exactly how
+# far the counter rose. Not rate()[5m], which counted series that live only
+# a few minutes up to twice, and not increase()[1m] either: when the sample
+# before is minutes old (a laptop that slept), it takes a small total for
+# one that rose from zero and charges all of it again, at every gap. On the
+# trial that doubled Claude Code's cost.
 #
 # The server counts this group once per whole minute, 90 seconds late
 # (alignPerMinute): evaluated at "now", every restart of the rules counted
@@ -29,12 +33,13 @@ groups:
     rules:
       - record: ai_cost_usd_per_minute
         expr: |
+          WITH (spent(c) = last_over_time(c[1m]) - (last_over_time(c[7d] offset 1m) <= last_over_time(c[1m]) or last_over_time(c[1m]) * 0))
           sum by (agent, owner, model) (
-            label_replace(increase(genai_tokens_total[1m]) * on (model, type) group_left genai_token_price, "owner", "$1", "service", "(.*)")
+            label_replace(spent(genai_tokens_total) * on (model, type) group_left genai_token_price, "owner", "$1", "service", "(.*)")
           )
         labels: {source: application, billing: api}
       # vigil's own AI calls (aicalls.go), priced when made. Explain's
       # series has no tool label (it is older than the others).
       - record: ai_cost_usd_per_minute
-        expr: 'label_replace(sum by (model, tool) (increase(vigil_ai_cost_total[1m])), "tool", "explain", "tool", "")'
+        expr: 'WITH (spent(c) = last_over_time(c[1m]) - (last_over_time(c[7d] offset 1m) <= last_over_time(c[1m]) or last_over_time(c[1m]) * 0)) label_replace(sum by (model, tool) (spent(vigil_ai_cost_total)), "tool", "explain", "tool", "")'
         labels: {source: vigil, owner: vigil, billing: api}

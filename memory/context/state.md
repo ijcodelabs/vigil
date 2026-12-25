@@ -571,6 +571,14 @@ Last updated: 2026-11-01.
   `rate(...[5m]) * 60` and counted short-lived series up to twice on the
   trial (0.0164 against 0.0083 USD); `increase[1m]` summed minute by minute
   matched `increase` over the range exactly.
+- Replaced 2026-12-25: `increase[1m]` charged a small total again after
+  every gap in the samples (VictoriaMetrics finds no value before the
+  window and takes the series for one that rose from zero), which about
+  doubled Claude Code's cost for a laptop that sleeps. The rules now take
+  the last value minus the last one before the minute, up to 7 days back;
+  new or restarted counters count from zero. Minutes recorded before the
+  fix keep their wrong values. SLOs still use `increase[1m]`, so an event
+  counter with long gaps may be counted twice there.
 - `ai_module_claude` has a `billing` parameter, `api` (default) or
   `subscription`; subscription use is shown apart, as API-equivalent.
 - The AI costs dashboard has an "All AI" section on top (billed, per day,

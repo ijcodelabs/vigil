@@ -72,7 +72,15 @@ func TestCostGroupsAligned(t *testing.T) {
 		g := &groups[i]
 		costs := false
 		for _, r := range g.Rules {
-			costs = costs || r.Record == "ai_cost_usd_per_minute"
+			if r.Record != "ai_cost_usd_per_minute" {
+				continue
+			}
+			costs = true
+			// increase() over the minute charges an unchanged total again
+			// after a gap, rate() counts short series twice (cost_rules.yaml).
+			if strings.Contains(r.Expr, "increase(") || strings.Contains(r.Expr, "rate(") {
+				t.Errorf("group %s takes its costs from increase() or rate(): %s", g.Name, r.Expr)
+			}
 		}
 		alignPerMinute(g)
 		if costs {

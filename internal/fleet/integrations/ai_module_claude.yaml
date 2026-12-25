@@ -53,11 +53,14 @@ rules:
         annotations:
           summary: 'A Claude Code session of {{ $labels.user_email }} on {{ $labels.agent }} that is still going has cost {{ $value | printf "%.1f" }} times what 95% of sessions of the last 30 days cost (session {{ $labels.session_id }})'
   # Claude Code's share of the common cost metric (see the AI costs dashboard).
+  # The last total minus the one before it, however long ago: not increase(),
+  # which charges a small total again after every gap (a laptop that slept).
+  # See internal/server/cost_rules.yaml.
   - name: costs
     interval: 1m
     rules:
       - record: ai_cost_usd_per_minute
-        expr: 'sum by (agent, owner, model) (label_replace(increase(claude_code_cost_usage_total[1m]), "owner", "$1", "user_email", "(.*)"))'
+        expr: 'WITH (spent(c) = last_over_time(c[1m]) - (last_over_time(c[7d] offset 1m) <= last_over_time(c[1m]) or last_over_time(c[1m]) * 0)) sum by (agent, owner, model) (label_replace(spent(claude_code_cost_usage_total), "owner", "$1", "user_email", "(.*)"))'
         labels: {source: coding_tool, tool: claude_code, billing: "${billing}"}
   - name: logs
     type: logs

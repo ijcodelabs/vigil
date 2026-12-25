@@ -132,13 +132,19 @@ groups:
     rules:
       - record: ai_cost_usd_per_minute
         expr: |
-          sum(increase(shop_ai_tokens_total{kind="input"}[1m])) * 1.00 / 1e6
-          + sum(increase(shop_ai_tokens_total{kind="output"}[1m])) * 5.00 / 1e6
+          WITH (used(c) = last_over_time(c[1m])
+            - (last_over_time(c[7d] offset 1m) <= last_over_time(c[1m]) or last_over_time(c[1m]) * 0))
+          sum(used(shop_ai_tokens_total{kind="input"})) * 1.00 / 1e6
+          + sum(used(shop_ai_tokens_total{kind="output"})) * 5.00 / 1e6
         labels: {source: application, owner: shop-api, model: example-model, billing: api}
 ```
 
-Counters go in as `increase(...[1m])`, not as a rate: added up minute by
-minute that matches the counter's increase over the whole range.
+`used` is the counter's last value minus the last one before that minute,
+up to seven days back; a counter that is new or started again counts from
+zero. Added up minute by minute that is how far the counter rose. Do not
+use `rate` or `increase(...[1m])` here: after a gap (a laptop that slept)
+`increase` can take a total that did not change for new spending, and
+charge it again.
 
 A group whose interval is one minute and whose rules all record metrics
 named `*_per_minute` is counted once per minute, 90 seconds after the
