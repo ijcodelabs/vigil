@@ -577,8 +577,12 @@ Last updated: 2026-11-01.
   doubled Claude Code's cost for a laptop that sleeps. The rules now take
   the last value minus the last one before the minute, up to 7 days back;
   new or restarted counters count from zero. Minutes recorded before the
-  fix keep their wrong values. SLOs still use `increase[1m]`, so an event
-  counter with long gaps may be counted twice there.
+  fix keep their wrong values. SLOs had the same fault (tested: after 15
+  minutes without samples 3 old errors counted again and the 900 requests
+  of the gap were lost) and got their own form of the fix, `rose` in
+  `internal/slo/slo.go`: one day back, and `increase[1m]` for a counter
+  with nothing before it, because an exporter's counter can be in the
+  millions when it is first collected and must not count as new.
 - `ai_module_claude` has a `billing` parameter, `api` (default) or
   `subscription`; subscription use is shown apart, as API-equivalent.
 - The AI costs dashboard has an "All AI" section on top (billed, per day,

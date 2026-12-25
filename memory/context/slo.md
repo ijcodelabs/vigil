@@ -22,7 +22,8 @@ the end.
   - any exporter's counters: HAProxy, nginx and the like by status code.
 - Incidents (`internal/incidents`) turn any firing alert into an incident
   with a timeline; the Home page shows them.
-- The cost rules' lesson: count per minute with `increase(...[1m])` and add
+- The cost rules' lesson: count per minute (since 2026-12-25 from the last
+  value before the minute, not `increase(...[1m])`: see `rose`) and add
   the minutes up with `sum_over_time`; `rate()` over long windows double-
   counted series that live a few minutes (pods, restarts).
 
@@ -80,7 +81,7 @@ the one representation everything below is built on.
    (`total − bucket{le=bound}`). A bound that is not one of the fixed
    buckets is refused on save with the nearest bounds named, not rounded.
 3. **`ratio`**: any counters, for exporters and the user's own metrics,
-   as series selectors (vigil adds `sum(increase(...[1m]))` itself):
+   as series selectors (vigil takes their increase per minute itself):
    ```yaml
    ratio:
      good:  haproxy_backend_http_responses_total{proxy="shop", code!="5xx"}

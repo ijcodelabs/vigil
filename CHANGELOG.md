@@ -257,6 +257,10 @@ after. How a release is made: [releasing.md](memory/context/releasing.md).
 
 ### Fixed
 
+- **SLOs count right after a gap.** When an agent was away for more than a
+  few minutes, an SLO on counters or traces could count old errors again
+  and miss the requests made meanwhile. Probe SLOs were not affected.
+  Minutes recorded before this version keep their values.
 - **AI costs are no longer counted twice after a gap.** When a machine
   stopped reporting for a while (a laptop that slept), the AI costs
   dashboard, the briefing on Home and the yearly history could charge a
