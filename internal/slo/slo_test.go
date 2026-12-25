@@ -23,7 +23,8 @@ labels: {team: shop}
 		t.Fatalf("defaults not filled: %+v", s)
 	}
 	good, total := s.Queries()
-	wantTotal := `sum(increase(traces_spans_total{service="shop-api", kind="server", span_name=~"GET /cart|POST /checkout\\?x"}[1m]))`
+	spans := `traces_spans_total{service="shop-api", kind="server", span_name=~"GET /cart|POST /checkout\\?x"}`
+	wantTotal := "sum(" + rose(spans, "1m") + ")"
 	if total != wantTotal {
 		t.Errorf("total:\n got %s\nwant %s", total, wantTotal)
 	}
@@ -69,9 +70,32 @@ indicator:
 		t.Fatal(err)
 	}
 	good, total = r.Queries()
-	want := `((sum(increase(haproxy_backend_http_responses_total{proxy="shop"}[1m])) - (sum(increase(haproxy_backend_http_responses_total{proxy="shop", code="5xx"}[1m])) or vector(0))) or vector(0)) and on() ` + total
+	want := `((sum(` + rose(`haproxy_backend_http_responses_total{proxy="shop"}`, "1m") + `) - (sum(` +
+		rose(`haproxy_backend_http_responses_total{proxy="shop", code="5xx"}`, "1m") + `) or vector(0))) or vector(0)) and on() ` + total
 	if good != want {
 		t.Errorf("ratio good:\n got %s\nwant %s", good, want)
+	}
+}
+
+// A recorded minute is counted from the last value before it, however old,
+// and longer ranges with a plain increase().
+func TestRose(t *testing.T) {
+	if got, want := rose("x{a=\"b\"}", "1m"), `(last_over_time(x{a="b"}[1m]) - (last_over_time(x{a="b"}[1d] offset 1m) <= last_over_time(x{a="b"}[1m]))) or increase(x{a="b"}[1m])`; got != want {
+		t.Errorf("a minute:\n got %s\nwant %s", got, want)
+	}
+	s, err := Parse("lb", "objective: 99\nindicator: {ratio: {bad: 'x{code=\"5xx\"}', total: x}}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.EventsQuery(time.Hour); got != "sum(increase(x[1h]))" {
+		t.Errorf("an hour: %s", got)
+	}
+	p, err := Parse("home", "objective: 99\nindicator: {probe: {name: home}}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.EventsQuery(time.Hour); got != `sum(count_over_time(probe_success{probe="home"}[1h]))` {
+		t.Errorf("a probe's hour: %s", got)
 	}
 }
 

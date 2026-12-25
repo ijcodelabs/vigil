@@ -293,22 +293,44 @@ func (s *SLO) Kind() string {
 // Queries are the two per-minute counts, as PromQL. Good is given only
 // when total is: a minute without events has neither, which keeps the
 // coverage (minutes recorded) the same for both.
-func (s *SLO) Queries() (good, total string) {
+func (s *SLO) Queries() (good, total string) { return s.queries(minute) }
+
+// minute is the range of the recorded counts.
+const minute = "1m"
+
+// rose is how far a counter rose over rng, per series.
+//
+// For the recorded minute that is not simply increase(): when the sample
+// before is more than a few minutes old (an agent that was away), the store
+// takes a small total for one that rose from zero, so old errors count
+// again, and leaves out what a large one rose by. So it is the last value
+// minus the last one before the minute, up to a day back. increase() stays
+// for a counter that is new, where it tells one that starts now from one
+// that was only not collected before, and for one that started again.
+func rose(sel, rng string) string {
+	if rng != minute {
+		return fmt.Sprintf("increase(%s[%s])", sel, rng)
+	}
+	last := fmt.Sprintf("last_over_time(%s[1m])", sel)
+	return fmt.Sprintf("(%s - (last_over_time(%s[1d] offset 1m) <= %s)) or increase(%s[1m])", last, sel, last, sel)
+}
+
+func (s *SLO) queries(rng string) (good, total string) {
 	ind := s.Indicator
 	switch {
 	case ind.Probe != nil:
 		sel := selector("probe_success", "probe", ind.Probe.Name, "agent", ind.Probe.Agents)
-		total = fmt.Sprintf("sum(count_over_time(%s[1m]))", sel)
-		good = fmt.Sprintf("sum(sum_over_time(%s[1m]))", sel)
+		total = fmt.Sprintf("sum(count_over_time(%s[%s]))", sel, rng)
+		good = fmt.Sprintf("sum(sum_over_time(%s[%s]))", sel, rng)
 	case ind.Span != nil:
-		good, total = ind.Span.counts("", "1m")
+		good, total = ind.Span.counts("", rng)
 	default:
 		r := ind.Ratio
-		total = fmt.Sprintf("sum(increase(%s[1m]))", strings.TrimSpace(r.Total))
+		total = fmt.Sprintf("sum(%s)", rose(strings.TrimSpace(r.Total), rng))
 		if r.Good != "" {
-			good = fmt.Sprintf("sum(increase(%s[1m]))", strings.TrimSpace(r.Good))
+			good = fmt.Sprintf("sum(%s)", rose(strings.TrimSpace(r.Good), rng))
 		} else {
-			good = fmt.Sprintf("%s - (sum(increase(%s[1m])) or vector(0))", total, strings.TrimSpace(r.Bad))
+			good = fmt.Sprintf("%s - (sum(%s) or vector(0))", total, rose(strings.TrimSpace(r.Bad), rng))
 		}
 	}
 	// A minute with events but no good ones has a good count of 0, not
@@ -328,13 +350,13 @@ func (sp *SpanIndicator) counts(by, rng string) (good, total string) {
 	if m := oneOf("span_name", sp.SpanName); m != "" {
 		matchers = append(matchers, m)
 	}
-	total = fmt.Sprintf("%s(increase(traces_spans_total{%s}[%s]))", sum, strings.Join(matchers, ", "), rng)
+	total = fmt.Sprintf("%s(%s)", sum, rose("traces_spans_total{"+strings.Join(matchers, ", ")+"}", rng))
 	ok := append(matchers, `status="ok"`)
 	if sp.LatencyBelow != 0 {
 		le, _ := bucketFor(time.Duration(sp.LatencyBelow))
-		good = fmt.Sprintf("%s(increase(traces_span_duration_seconds_bucket{%s, le=%q}[%s]))", sum, strings.Join(ok, ", "), le, rng)
+		good = fmt.Sprintf("%s(%s)", sum, rose(fmt.Sprintf("traces_span_duration_seconds_bucket{%s, le=%q}", strings.Join(ok, ", "), le), rng))
 	} else {
-		good = fmt.Sprintf("%s(increase(traces_spans_total{%s}[%s]))", sum, strings.Join(ok, ", "), rng)
+		good = fmt.Sprintf("%s(%s)", sum, rose("traces_spans_total{"+strings.Join(ok, ", ")+"}", rng))
 	}
 	return good, total
 }
@@ -352,11 +374,10 @@ func (s *SLO) OperationsQueries(d time.Duration) (bad, total string) {
 }
 
 // EventsQuery counts the events over d instead of a minute, to tell
-// whether the indicator has any data at all. The selectors in an SLO hold
-// no brackets (Check refuses them), so every "[1m]" is one of ours.
+// whether the indicator has any data at all.
 func (s *SLO) EventsQuery(d time.Duration) string {
-	_, total := s.Queries()
-	return strings.ReplaceAll(total, "[1m]", "["+model.Duration(d).String()+"]")
+	_, total := s.queries(model.Duration(d).String())
+	return total
 }
 
 // Source names what the indicator reads, for messages.
